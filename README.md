@@ -5,7 +5,9 @@ Verwaltet mehrere eigene Roblox-Accounts unter Windows: einmal einloggen, danach
 *English: a Windows app to manage and launch your own Roblox accounts. The app itself is in English by default. Not affiliated with Roblox.*
 
 ## Herunterladen
-**[Neueste Version herunterladen](https://github.com/Nox0143/roblox-account-manager/releases/latest)**: dort unter "Assets" die `.exe` anklicken. Sie ist eigenständig, du kannst sie überall hinlegen.
+**[App direkt herunterladen / Download](https://github.com/Nox0143/roblox-account-manager/releases/latest/download/Roblox.Account.Manager.exe)**. Die EXE ist eigenständig, du kannst sie überall hinlegen.
+
+Über "Code" und "Download ZIP" geht es auch: entpacken und `Roblox Account Manager.exe` starten. Der Rest im ZIP ist der Quellcode, den brauchst du zum Benutzen nicht.
 
 Neue Versionen gibt es bei https://github.com/Nox0143/roblox-account-manager/releases. Ab 1.14 kann die App sich selbst aktualisieren.
 
@@ -53,7 +55,7 @@ Schick den Link von oben oder nur `Roblox Account Manager.exe`. Deine Accounts s
 
 ### Neue Version verteilen
 1. Die Nummer in `src/Extras.cs` erhöhen (zwei Stellen) und neu bauen.
-2. Bei https://github.com/Nox0143/roblox-account-manager/releases ein neues Release mit gleichem Tag anlegen, zum Beispiel `v1.15`, und die EXE hochladen. Der Text des Releases steht in der Update-Meldung der App.
+2. Bei https://github.com/Nox0143/roblox-account-manager/releases ein neues Release mit gleichem Tag anlegen, zum Beispiel `v1.15`, und die EXE hochladen. Dieselbe EXE auch im Projekt selbst ersetzen, damit sie im ZIP aktuell ist. Der Text des Releases steht in der Update-Meldung der App.
 
 Die App fragt beim Start und alle sechs Stunden bei GitHub nach. Sie lädt nur aus diesem Projekt und prüft vor dem Austauschen Prüfsumme und Version. Startet die neue Datei nicht, kommt die alte zurück.
 

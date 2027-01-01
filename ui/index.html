@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://*.rbxcdn.com">
+<title>Account Manager</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.3"/><path d="m19.4 13.5 1.6 1.3-1.9 3.3-2-.7a7.600 7.600 0 0 1-2.100 1.200l-.4 2.100h-3.800l-.4-2.100a7.600 7.600 0 0 1-2.100-1.200l-2 .7-1.900-3.300L6 13.500a7.700 7.700 0 0 1 0-3L4.400 9.200l1.900-3.300 2 .7a7.600 7.600 0 0 1 2.100-1.200l.4-2.100h3.800l.4 2.100c.8.3 1.500.7 2.100 1.200l2-.7L21 9.200l-1.600 1.300a7.700 7.700 0 0 1 0 3Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.500" fill="currentColor"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m5 19 1-4L16 5l3 3L9 18z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6.500 9.500 5.500 5.500 5.500-5.500"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m6 12.500 4 4 8-9"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 4 2.450 5 5.550.8-4 3.900.95 5.500L12 16.600l-4.950 2.600.95-5.500-4-3.900 5.550-.8z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="6" rx="1.800"/><rect x="4" y="13" width="16" height="6" rx="1.800"/><path d="M7.500 8h.01M7.500 16h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.500h11M9 12h11M9 17.500h11M4.500 6.500h.01M4.500 12h.01M4.500 17.500h.01"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="5" width="7" height="6" rx="1.200"/><rect x="13" y="5" width="7" height="6" rx="1.200"/><rect x="4" y="13" width="7" height="6" rx="1.200"/><rect x="13" y="13" width="7" height="6" rx="1.200"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.200-5.100L19 9M19 4.500V9h-4.500"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path d="M9.500 7h.01M9.500 12h.01M9.500 17h.01M14.500 7h.01M14.500 12h.01M14.500 17h.01" stroke-width="2.600"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 5 3.800 19h16.400zM12 10.500v4M12 16.800h.01"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.500" r="3.500"/><path d="M2.500 19.500c0-3.600 2.900-5.500 6.500-5.500s6.500 1.900 6.500 5.500M16 5.300a3.500 3.500 0 0 1 0 6.400M18 14.500c2.200.7 3.500 2.400 3.500 5"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3.500 5.500 13.500H11l-1 7 8-10.500h-5.500z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.500" y="11" width="13" height="9" rx="2"/><path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3M12 14.500v2"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4.500 9.500v5H8l4.500 4v-13L8 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4.500 9.500v5H8l4.500 4v-13L8 9.500zM16 9.800l4.400 4.400M20.400 9.800 16 14.200"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.500" r="4" fill="currentColor"/><path d="M4.500 20c.4-4.200 3.400-6.200 7.500-6.200s7.100 2 7.500 6.200z" fill="currentColor"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M13 4.500h4.500a1.500 1.500 0 0 1 1.500 1.500v12a1.500 1.500 0 0 1-1.500 1.500H13M4.500 12H14M10.500 8.500 14 12l-3.500 3.500"/></symbol>
+  <symbol id="i-game" viewBox="0 0 24 24"><path d="M8 7h8a5 5 0 0 1 4.900 4l.9 4.300a2.400 2.400 0 0 1-4.100 2.100L15.500 15h-7l-2.200 2.400a2.400 2.400 0 0 1-4.100-2.100L3.100 11A5 5 0 0 1 8 7zM8 9.700v3M6.500 11.200h3M15 10.200h.01M17 12.200h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11" height="11" rx="2"/><path d="M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6.500" width="18" height="11" rx="2"/><path d="M7 10.500h.01M10.500 10.500h.01M14 10.500h.01M17.500 10.500h.01M8.500 14h7"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19v-6M10 19V9M15 19v-8M20 19V5"/></symbol>
+  <symbol id="i-mini" viewBox="0 0 24 24"><rect x="3.500" y="5" width="17" height="14" rx="2.500"/><rect x="11.500" y="11.500" width="6.500" height="5" rx="1.200" fill="currentColor"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M13.500 4.500h6v6M10.500 19.500h-6v-6M19 5l-6 6M5 19l6-6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.500"/><path d="m5 17 5-4 3 2.500 3-3 3.500 3"/></symbol>
+  <symbol id="i-l-main" viewBox="0 0 24 24"><rect x="3" y="4.500" width="11.500" height="15" rx="1.500"/><rect x="16.500" y="4.500" width="4.500" height="4" rx="1"/><rect x="16.500" y="10" width="4.500" height="4" rx="1"/><rect x="16.500" y="15.500" width="4.500" height="4" rx="1"/></symbol>
+  <symbol id="i-l-stack" viewBox="0 0 24 24"><path d="M6.500 15.500H5A1.500 1.500 0 0 1 3.500 14V6A1.500 1.500 0 0 1 5 4.500h9A1.500 1.500 0 0 1 15.500 6v1.500"/><rect x="8" y="9" width="12.500" height="10.500" rx="1.500"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.700a2.400 2.400 0 1 1 3.500 2.200c-.8.4-1.200.9-1.200 1.700M12 16.500h.01"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6.500" y="6.500" width="11" height="11" rx="2"/><path d="M10 3.500v3M14 3.500v3M10 17.500v3M14 17.500v3M3.500 10h3M3.500 14h3M17.500 10h3M17.500 14h3"/></symbol>
+</svg>
+
+<div id="splash"><img id="splashLogo" alt=""><i></i></div>
+<div id="lock" hidden>
+  <form id="lockForm" autocomplete="off">
+    <img id="lockLogo" alt="">
+    <h2>Gesperrt</h2>
+    <div class="field"><input id="lockPin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN" aria-label="PIN"></div>
+    <p id="lockHint" class="small" role="alert"></p>
+    <button class="btn big primary">Entsperren</button>
+  </form>
+</div>
+
+<header>
+  <img id="logo" class="logo" alt="">
+  <h1>Account Manager</h1>
+  <button id="pill" class="pill" title="Multi-Roblox ein- oder ausschalten"><i class="dot"></i><span></span></button>
+  <button id="update" class="pill update" hidden></button>
+  <button id="openPlay" class="icon" title="Spielzeit" aria-label="Spielzeit"><svg><use href="#i-chart"/></svg></button>
+  <button id="openMini" class="icon" title="Mini-Ansicht" aria-label="Mini-Ansicht"><svg><use href="#i-mini"/></svg></button>
+  <button id="openHelp" class="icon" title="Kurzanleitung" aria-label="Kurzanleitung"><svg><use href="#i-help"/></svg></button>
+  <button id="lockNow" class="icon" title="Sperren" aria-label="Sperren" hidden><svg><use href="#i-lock"/></svg></button>
+  <button id="openSettings" class="icon" title="Einstellungen" aria-label="Einstellungen"><svg><use href="#i-gear"/></svg></button>
+</header>
+
+<main>
+  <section class="card accounts">
+    <div class="head">
+      <h2>Accounts</h2><span id="count" class="muted"></span>
+      <label class="search"><svg><use href="#i-search"/></svg><input id="search" placeholder="Suchen" aria-label="Accounts suchen" spellcheck="false"></label>
+    </div>
+    <div class="facts">
+      <div><svg><use href="#i-play"/></svg><p><b id="factRun"></b><span>Laufen gerade</span></p></div>
+      <button title="Spielzeit"><svg><use href="#i-clock"/></svg><p><b id="factToday"></b><span>Heute gespielt</span></p></button>
+      <button title="Spielzeit"><svg><use href="#i-chart"/></svg><p><b id="factTotal"></b><span>Insgesamt gespielt</span></p></button>
+      <div><svg><use href="#i-chip"/></svg><p><b id="factRam"></b><span>RAM von Roblox</span></p></div>
+    </div>
+    <div class="bar">
+      <label class="check" title="Alle auswählen"><input type="checkbox" id="all" aria-label="Alle auswählen"><svg><use href="#i-check"/></svg></label>
+      <div id="chips" class="chips"></div>
+      <button id="startGroup" class="btn slim"></button>
+      <select id="sort" class="select" aria-label="Sortieren">
+        <option value="custom">Eigene Reihenfolge</option><option value="name">Nach Name</option>
+        <option value="status">Nach Status</option><option value="last">Zuletzt verwendet</option>
+      </select>
+    </div>
+    <div id="list" class="list"></div>
+  </section>
+
+  <aside>
+    <section class="card game">
+      <div class="hero">
+        <svg class="heroart"><use href="#i-game"/></svg>
+        <img id="banner" alt="" hidden>
+        <button id="pinGame" class="icon" hidden><svg><use href="#i-star"/></svg></button>
+        <div class="herotext"><img id="gameIcon" alt="" hidden><div><b id="gameName"></b><span id="gameHint"></span></div></div>
+      </div>
+      <div id="mode" class="seg" role="radiogroup" aria-label="Wohin"><button role="radio" id="toGame" aria-checked="true">Spiel</button><button role="radio" id="toPerson" aria-checked="false">Spieler folgen</button></div>
+      <div id="personField" class="field" hidden><input id="person" placeholder="Username eingeben" aria-label="Username eingeben" maxlength="21" spellcheck="false" autocomplete="off"><button id="clearPerson" class="icon small" title="Leeren" aria-label="Eingabe leeren"><svg><use href="#i-close"/></svg></button><button data-help="follow"></button></div>
+      <div class="picker">
+        <div class="field"><input id="place" placeholder="Spiel suchen, Place-ID oder Link" aria-label="Spiel suchen, Place-ID oder Link" spellcheck="false" autocomplete="off"><button id="clearPlace" class="icon small" title="Leeren" aria-label="Eingabe leeren"><svg><use href="#i-close"/></svg></button><button data-help="game"></button><button id="openMenu" class="icon small" title="Spiele" aria-label="Spiele"><svg><use href="#i-down"/></svg></button></div>
+        <div id="menu" class="menu" hidden></div>
+      </div>
+      <div id="favHead" class="favhead" hidden><span>Lieblingsspiele</span><button id="favView" class="icon small"></button></div>
+      <div id="favGames" class="favgames" hidden></div>
+      <button id="start" class="btn big"></button>
+      <button id="stop" class="btn big"><svg><use href="#i-stop"/></svg><span>Beenden</span></button>
+    </section>
+
+    <section class="card side">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabPresets" aria-controls="presets" aria-selected="true"><svg><use href="#i-bolt"/></svg>Profile</button>
+        <button role="tab" id="tabServers" aria-controls="servers" aria-selected="false"><svg><use href="#i-server"/></svg>Server</button>
+        <button role="tab" id="tabLog" aria-controls="logPane" aria-selected="false"><svg><use href="#i-clock"/></svg>Verlauf</button>
+      </div>
+      <div id="presets" role="tabpanel" class="pane">
+        <div class="withinfo"><button id="newPreset" class="btn"><svg><use href="#i-plus"/></svg>Neues Start-Profil</button><button data-help="presets"></button></div>
+        <div id="presetList" class="scroll"></div>
+      </div>
+      <div id="servers" role="tabpanel" class="pane" hidden>
+        <div class="field"><input id="serverLink" placeholder="Privatserver-Link einfügen" aria-label="Privatserver-Link" spellcheck="false" autocomplete="off"><button data-help="servers"></button><button id="addServer" class="icon small" title="Speichern" aria-label="Privatserver speichern"><svg><use href="#i-plus"/></svg></button></div>
+        <div id="serverList" class="scroll"></div>
+      </div>
+      <div id="logPane" role="tabpanel" class="pane" hidden>
+        <div id="log" class="scroll log" role="log"></div>
+        <button id="clearLog" class="link">Verlauf leeren</button>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  <span id="hint"></span>
+  <span id="usage" class="muted"></span>
+  <div id="tileBox" class="split"><button id="tile" class="btn slim" title="Alle laufenden Roblox-Fenster verteilen"><svg><use id="tileIcon" href="#i-grid"/></svg>Fenster anordnen</button><button id="tileMore" class="btn slim" title="Andere Anordnung" aria-label="Andere Anordnung"><svg><use href="#i-down"/></svg></button></div>
+</footer>
+<section id="mini">
+  <div class="minihead"><b>Läuft gerade</b><span id="miniCount" class="muted"></span><button id="closeMini" class="icon small" title="Zurück zur großen Ansicht" aria-label="Zurück zur großen Ansicht"><svg><use href="#i-expand"/></svg></button></div>
+  <div id="miniList"></div>
+</section>
+<div id="toasts" role="alert"></div>
+<div id="ctx" class="menu" role="menu" hidden></div>
+
+<dialog id="settings">
+  <div class="dhead"><h2>Einstellungen</h2><button class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-page="p-roblox" aria-selected="true">Roblox</button>
+    <button role="tab" data-page="p-design" aria-selected="false">Design</button>
+    <button role="tab" data-page="p-custom" aria-selected="false">Anpassen</button>
+    <button role="tab" data-page="p-app" aria-selected="false">App</button>
+    <button role="tab" data-page="p-notify" aria-selected="false">Meldungen</button>
+    <button role="tab" data-page="p-data" aria-selected="false">Daten</button>
+  </div>
+  <div id="p-roblox" class="page">
+    <label class="row"><div><b>Multi-Roblox</b><button data-help="multi"></button><p>Mehrere Accounts gleichzeitig laufen lassen. Ausgeschaltet verhält sich Roblox ganz normal.</p></div><input type="checkbox" data-set="multi" class="switch" role="switch"></label>
+    <label class="row"><div><b>Vor dem Einschalten fragen</b><p>Kurze Nachfrage beim Klick auf den Knopf oben.</p></div><input type="checkbox" data-set="skipAsk" data-invert class="switch" role="switch"></label>
+    <label class="row"><div><b>Vor dem Start erinnern</b><p>Fragt beim ersten Account nach, ob du Multi-Roblox brauchst.</p></div><input type="checkbox" data-set="skipStartHint" data-invert class="switch" role="switch"></label>
+    <div class="row"><div><b>Pause zwischen Starts</b><p>Sekunden zwischen zwei Accounts, wenn du mehrere auf einmal startest.</p></div><input type="number" id="delay" min="2" max="120" aria-label="Pause in Sekunden"></div>
+    <label class="row"><div><b>Automatisch neu verbinden</b><button data-help="kick"></button><p>Nach einem Absturz oder Rauswurf, höchstens dreimal in 10 Minuten.</p></div><input type="checkbox" data-set="autoRestart" class="switch" role="switch"></label>
+    <label class="row"><div><b>Sparmodus</b><button data-help="eco"></button><p>Fenster, die du gerade nicht benutzt, bekommen weniger Leistung. Der PC bleibt kühler, sie können aber ruckeln.</p></div><input type="checkbox" data-set="eco" class="switch" role="switch"></label>
+    <label class="row" id="quietRow"><div><b>Stumm starten</b><p>Neue Roblox-Fenster haben erst mal keinen Ton. Der Lautsprecher beim Account schaltet ihn ein.</p></div><input type="checkbox" data-set="startMuted" class="switch" role="switch"></label>
+    <label class="row" id="focusRow"><div><b>Ton nur im aktiven Fenster</b><p>Alle anderen gestarteten Accounts sind solange stumm.</p></div><input type="checkbox" data-set="focusSound" class="switch" role="switch"></label>
+    <label class="row"><div><b>Bei wenig RAM warnen</b><p>Fragt vor dem Start nach, wenn der freie Arbeitsspeicher wahrscheinlich nicht reicht.</p></div><input type="checkbox" data-set="skipRam" data-invert class="switch" role="switch"></label>
+    <div class="row"><div><b>Roblox-Fenster</b><p id="running"></p></div><button id="closeAll" class="btn">Alle schließen</button></div>
+    <div class="row"><div><b>Roblox im Hintergrund</b><p id="idleText"></p></div><button id="closeIdle" class="btn">Aufräumen</button></div>
+  </div>
+  <div id="p-custom" class="page" hidden>
+    <div id="partTabs" class="subtabs" role="tablist"><button role="tab" aria-selected="true">Accountliste</button><button role="tab" aria-selected="false">Rechte Seite</button><button role="tab" aria-selected="false">Allgemein</button><button id="allParts" class="link">Alles einschalten</button></div>
+    <div id="partsList">
+    <label class="row"><div><b>Kompakte Liste</b><p>Kleinere Zeilen, mehr Accounts auf einen Blick.</p></div><input type="checkbox" data-set="compact" class="switch" role="switch"></label>
+    <label class="row"><div><b>Usernames ausblenden</b><p>Zeigt nur Nicknames, sonst „Account 1“.</p></div><input type="checkbox" data-set="hideNames" class="switch" role="switch"></label>
+    <label class="row"><div><b>Profilbilder anzeigen</b><p>Ausgeschaltet rücken die Namen nach links.</p></div><input type="checkbox" data-set="showAvatars" class="switch" role="switch"></label>
+    </div>
+    <div id="partsSide" hidden></div>
+    <div id="partsApp" hidden></div>
+  </div>
+  <div id="p-design" class="page" hidden>
+    <div class="row"><div><b>Modus</b></div><div class="seg" role="radiogroup" aria-label="Modus"><button role="radio" data-theme-set="dark">Dunkel</button><button role="radio" data-theme-set="light">Hell</button></div></div>
+    <div class="row"><div><b>Akzentfarbe</b><p>Such dir eine aus oder misch deine eigene.</p></div></div>
+    <div id="colors" class="colors"></div>
+    <div class="row"><div><b>Hintergrund</b></div><button id="pickImage" class="btn slim">Anderes Bild</button></div>
+    <div class="bgs" role="radiogroup" aria-label="Hintergrund">
+      <button role="radio" data-bg="glow"><i class="bg-glow"></i>Leuchten</button><button role="radio" data-bg="dots"><i class="bg-dots"></i>Punkte</button>
+      <button role="radio" data-bg="waves"><i class="bg-waves"></i>Wellen</button><button role="radio" data-bg="none"><i></i>Schlicht</button>
+      <button role="radio" data-bg="image"><i class="bg-image"><svg><use href="#i-image"/></svg></i>Eigenes Bild</button>
+    </div>
+    <label id="dimRow" class="row"><div><b>Bild abdunkeln</b></div><input id="dim" type="range" min="0" max="90" step="5"></label>
+  </div>
+  <div id="p-app" class="page" hidden>
+    <div class="row"><div><b>Sprache</b></div><div class="seg" role="radiogroup" aria-label="Sprache"><button role="radio" data-lang="de">Deutsch</button><button role="radio" data-lang="en">English</button></div></div>
+    <label class="row" id="updatesRow"><div><b>Nach Updates suchen</b><p>Zeigt oben einen Hinweis, wenn es eine neue Version gibt.</p></div><input type="checkbox" data-set="updates" class="switch" role="switch"></label>
+    <label class="row" id="autoRow"><div><b>Automatisch aktualisieren</b><p>Beim Öffnen oder versteckt im Infobereich. Solange Roblox läuft, wartet die App damit.</p></div><input type="checkbox" data-set="autoUpdate" class="switch" role="switch"></label>
+    <label class="row"><div><b>Beim Start auf Roblox prüfen</b><p>Weist dich darauf hin, wenn Roblox schon läuft.</p></div><input type="checkbox" data-set="startupCheck" class="switch" role="switch"></label>
+    <label class="row"><div><b>Mit Windows starten</b><p>Startet unsichtbar unten rechts im Infobereich.</p></div><input type="checkbox" data-set="autostart" class="switch" role="switch"></label>
+    <label class="row"><div><b>Im Infobereich weiterlaufen</b><p>Das X versteckt die App nur. Ganz beenden kannst du sie per Rechtsklick unten rechts.</p></div><input type="checkbox" data-set="tray" class="switch" role="switch"></label>
+    <label class="row"><div><b>Roblox beim Beenden schließen</b><p>Gilt nur, wenn du die App ganz beendest. Läuft noch ein Spiel, fragt sie vorher.</p></div><input type="checkbox" data-set="closeRoblox" class="switch" role="switch"></label>
+    <div class="verline"><span id="version" class="muted small"></span><button id="checkUpdate" class="link">Jetzt nach Updates suchen</button><span id="updateNote" class="muted small" role="status"></span></div>
+  </div>
+  <div id="p-notify" class="page" hidden>
+    <div class="parthead"><b>Benachrichtigungen unten rechts</b></div>
+    <label class="row"><div><b>Abstürze und Rauswürfe</b><p>Windows-Hinweis, wenn ein Account rausfliegt und die App versteckt ist.</p></div><input type="checkbox" data-set="notifyCrash" class="switch" role="switch"></label>
+    <label class="row"><div><b>Läuft im Hintergrund weiter</b><p>Windows-Hinweis, wenn du das Fenster mit dem X schließt.</p></div><input type="checkbox" data-set="notifyTray" class="switch" role="switch"></label>
+    <label class="row"><div><b>Neue Version</b><p>Windows-Hinweis, wenn es ein Update gibt und die App versteckt ist.</p></div><input type="checkbox" data-set="notifyUpdate" class="switch" role="switch"></label>
+    <label class="row"><div><b>Fehler als Kasten zeigen</b><p>Ausgeschaltet stehen Fehler nur kurz unten links in der Fußzeile.</p></div><input type="checkbox" data-set="notifyApp" class="switch" role="switch"></label>
+    <p class="muted small">Alles Wichtige findest du auch im Verlauf.</p>
+  </div>
+  <div id="p-data" class="page" hidden>
+    <div class="row"><div><b>Logins prüfen</b><p>Schaut bei allen Accounts nach, wer sich neu einloggen muss.</p></div><button id="checkLogins" class="btn"></button></div>
+    <div class="row"><div><b>PIN-Sperre</b><button data-help="pin"></button><p>Fragt beim Öffnen nach einer PIN. Die Dateien auf der Festplatte verschlüsselt sie nicht.</p></div><button id="pinButton" class="btn"></button></div>
+    <div class="row"><div><b>Sicherung</b><button data-help="backup"></button><p>Nicknames, Gruppen, Profile, Server und Design. Logins sind nicht dabei, Privatserver-Links schon.</p></div><div class="pair"><button id="backup" class="btn">Speichern</button><button id="restore" class="btn">Laden</button></div></div>
+    <label class="row"><div><b>Verlauf speichern</b><p>Der Verlauf bleibt nach dem Neustart erhalten.</p></div><input type="checkbox" data-set="keepLog" class="switch" role="switch"></label>
+  </div>
+</dialog>
+
+<dialog id="edit">
+  <div class="dhead"><h2 id="editTitle"></h2><button class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <label class="lab" for="nick">Nickname</label>
+  <div class="field"><input id="nick" maxlength="40" spellcheck="false" autocomplete="off"></div>
+  <div class="labrow"><label class="lab" for="groups">Gruppen, mit Komma getrennt</label><button data-help="account"></button></div>
+  <div class="field"><input id="groups" placeholder="z. B. Farm, Trading" spellcheck="false" autocomplete="off"></div>
+  <div id="knownGroups" class="chips"></div>
+  <div class="two"><div><label class="lab" for="note">Notiz</label><div class="field"><input id="note" maxlength="80" placeholder="z. B. Trading, nicht verkaufen" spellcheck="false" autocomplete="off"></div></div>
+  <div><span class="lab">Farbe</span><div id="editColors" class="marks" role="radiogroup" aria-label="Farbe"></div></div></div>
+  <label class="lab" for="own">Eigenes Spiel (leer = das rechts gewählte)</label>
+  <div class="field"><input id="own" placeholder="Place-ID oder Spiel-Link" spellcheck="false" autocomplete="off"></div>
+  <p id="ownName" class="muted small"></p>
+  <div id="played" class="stats"></div>
+  <label class="row"><div><b>Username ausblenden</b><p>Nur bei diesem Account.</p></div><input type="checkbox" id="hideName" class="switch" role="switch"></label>
+  <div class="actions"><button id="relogin" class="btn">Neu einloggen</button><button id="removeAccount" class="btn">Entfernen</button><span class="space"></span><button id="saveEdit" class="btn primary">Speichern</button></div>
+</dialog>
+
+<dialog id="server">
+  <div class="dhead"><h2>Privatserver</h2><button class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <label class="lab" for="serverName">Name</label>
+  <div class="field"><input id="serverName" maxlength="40" spellcheck="false" autocomplete="off"></div>
+  <p id="serverState" class="muted small"></p>
+  <div class="actions"><button id="checkServer" class="btn"><svg><use href="#i-refresh"/></svg>Link prüfen</button><button id="removeServer" class="btn">Löschen</button><span class="space"></span><button id="saveServer" class="btn primary">Speichern</button></div>
+</dialog>
+
+<dialog id="preset">
+  <div class="dhead"><h2>Start-Profil</h2><button class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <label class="lab" for="presetName">Name</label>
+  <div class="field"><input id="presetName" maxlength="40" placeholder="z. B. Abend-Farm" spellcheck="false" autocomplete="off"></div>
+  <span class="lab">Accounts</span>
+  <div id="presetAccounts" class="chips"></div>
+  <label class="lab" for="presetServer">Server</label>
+  <select id="presetServer" class="select wide"></select>
+  <div id="presetGame"><label class="lab" for="presetPlace">Spiel (leer = jeder sein eigenes Spiel)</label>
+  <div class="field"><input id="presetPlace" placeholder="Place-ID oder Spiel-Link" spellcheck="false" autocomplete="off"></div></div>
+  <div id="presetPlan">
+    <div class="labrow"><b>Zeitplan</b><button data-help="schedule"></button></div>
+    <div class="two"><div><label class="lab" for="presetAt">Startet um (leer = nur von Hand)</label><div class="field"><input id="presetAt" type="time"></div></div>
+    <div><label class="lab" for="presetStop">Beenden nach</label><select id="presetStop" class="select wide"></select></div></div>
+    <div id="presetDays" class="chips"></div>
+    <p id="planHint" class="muted small"></p>
+  </div>
+  <p id="presetHint" class="small bad" role="alert"></p>
+  <div class="actions"><button id="removePreset" class="btn">Löschen</button><span class="space"></span><button id="savePreset" class="btn primary">Speichern</button></div>
+</dialog>
+
+<dialog id="layoutDialog">
+  <div class="dhead"><h2>Fenster anordnen</h2><button data-help="layout"></button><span class="space"></span><button class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <div class="layouts">
+    <button data-layout="grid"><svg><use href="#i-grid"/></svg><b>Nebeneinander</b><span>Alle Fenster gleich groß.</span></button>
+    <button data-layout="main"><svg><use href="#i-l-main"/></svg><b>Eins groß</b><span>Favoriten zuerst, der Rest rechts daneben.</span></button>
+    <button data-layout="stack"><svg><use href="#i-l-stack"/></svg><b>Gestapelt</b><span>Versetzt übereinander.</span></button>
+  </div>
+  <div id="monitorRow"><label class="lab" for="monitor">Monitor</label><select id="monitor" class="select wide"></select></div>
+</dialog>
+
+<dialog id="helpDialog">
+  <div class="dhead"><h2>Kurzanleitung</h2><button class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <div class="helpbox"><div id="helpTopics"></div><div id="helpText"></div></div>
+  <div class="actions end" id="helpMore"><button id="allHelp" class="btn slim">Alle Tipps anzeigen</button></div>
+</dialog>
+
+<dialog id="playDialog">
+  <div class="dhead"><h2>Spielzeit</h2><button class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <div class="playbar"><select id="playFilter" class="select" aria-label="Accounts"></select><div id="playRange" class="seg" role="radiogroup" aria-label="Zeitraum"><button role="radio" data-range="7" aria-checked="true">7 Tage</button><button role="radio" data-range="30" aria-checked="false">30 Tage</button><button role="radio" data-range="12" aria-checked="false">Jahr</button></div><span class="space"></span><b id="playSum"></b></div>
+  <div id="playChart" class="chart"></div>
+  <div id="playTip" class="tip" hidden></div>
+  <button id="playTable" class="link"></button>
+  <div class="two lists"><div><h3>Pro Account</h3><div id="playAccounts"></div></div><div><h3>Pro Spiel</h3><div id="playGames"></div></div></div>
+</dialog>
+
+<dialog id="pinDialog">
+  <form id="pinForm" autocomplete="off">
+  <div class="dhead"><h2 id="pinTitle"></h2><button type="button" class="icon small" data-close title="Schließen" aria-label="Schließen"><svg><use href="#i-close"/></svg></button></div>
+  <label class="lab" for="pin1">PIN, 4 bis 12 Ziffern</label>
+  <div class="field"><input id="pin1" type="password" inputmode="numeric" maxlength="12"></div>
+  <div id="pinAgain"><label class="lab" for="pin2">Nochmal eingeben</label>
+  <div class="field"><input id="pin2" type="password" inputmode="numeric" maxlength="12"></div></div>
+  <p id="pinHint" class="small bad" role="alert"></p>
+  <div class="actions end"><button id="pinSave" class="btn primary"></button></div>
+  </form>
+</dialog>
+
+<dialog id="ask">
+  <h2 id="askTitle"></h2><p id="askText"></p>
+  <label id="askCheckRow" class="askcheck"><span class="check"><input type="checkbox" id="askCheck"><svg><use href="#i-check"/></svg></span><span id="askCheckText"></span></label>
+  <div id="askActions" class="actions end"></div>
+</dialog>
+<script src="lang.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

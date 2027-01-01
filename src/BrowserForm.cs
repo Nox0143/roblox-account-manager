@@ -148,6 +148,20 @@ namespace RobloxManager
             return i >= 0 && i + 10 < uri.Length && uri[i + 10] != '+';
         }
 
+        /// Macht aus dem Startlink fuer ein Spiel einen fuers Hauptmenue: gleiches Anmelde-Ticket, kein Ziel.
+        public static string ToMenu(string uri)
+        {
+            List<string> parts = new List<string>();
+            foreach (string p in uri.Split('+'))
+            {
+                string key = p.Split(':')[0].ToLowerInvariant();
+                if (key == "launchmode") parts.Add("launchmode:app");
+                else if (key != "placelauncherurl" && key != "launchexp") parts.Add(p);
+            }
+            parts.Add("LaunchExp:InApp");
+            return string.Join("+", parts);
+        }
+
         public static bool IsRobloxPage(string url)
         {
             Uri u;

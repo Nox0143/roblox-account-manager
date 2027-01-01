@@ -10,8 +10,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Roblox Account Manager")]
 [assembly: AssemblyProduct("Roblox Account Manager")]
-[assembly: AssemblyVersion("1.14.0.0")]
-[assembly: AssemblyInformationalVersion("1.14")]
+[assembly: AssemblyVersion("1.15.0.0")]
+[assembly: AssemblyInformationalVersion("1.15")]
 
 namespace RobloxManager
 {

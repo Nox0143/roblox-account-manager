@@ -27,6 +27,7 @@ namespace RobloxManager
         public string ServerId { get; set; }
         public long FollowId { get; set; }
         public string FollowName { get; set; }
+        public bool Menu { get; set; }
     }
 
     public class Account

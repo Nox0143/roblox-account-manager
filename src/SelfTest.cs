@@ -37,7 +37,7 @@ namespace RobloxManager
             if (part == "core") Check("Standardsprache ist Englisch", new Settings().Language == "en");
             Settings.DefaultLanguage = "de"; // die Tests lesen deutsche Texte
             Dictionary<string, Func<Task>> parts = new Dictionary<string, Func<Task>>
-                { { "core", Core }, { "online", Online }, { "accounts", Accounts }, { "extras", Extras }, { "design", Design }, { "run", Launching }, { "kick", Kicking }, { "tray", Tray }, { "queue", Queueing }, { "custom", Custom }, { "plan", Planning }, { "news", News }, { "quit", Quitting } };
+                { { "core", Core }, { "online", Online }, { "accounts", Accounts }, { "extras", Extras }, { "design", Design }, { "run", Launching }, { "kick", Kicking }, { "tray", Tray }, { "queue", Queueing }, { "custom", Custom }, { "plan", Planning }, { "news", News }, { "quit", Quitting }, { "menu", Menu } };
             using (Form host = new Form { ShowInTaskbar = false, Opacity = 0 })
             {
                 host.Shown += async (s, e) =>
@@ -68,7 +68,8 @@ namespace RobloxManager
                 + Guid.NewGuid().ToString("N").Substring(0, 5).ToUpper() + "_last.log");
             if (args[0] == "--fakestub") { File.WriteAllText(args[1], ""); Thread.Sleep(4000); return 0; } // gibt den Start weiter und endet
             if (args[0] == "--faketray") while (!File.Exists(args[5])) Thread.Sleep(100); // wartet ohne Fenster im Hintergrund
-            if (log != null) File.AppendAllText(log, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + ",1,2,6,Info [FLog::Output] ! Joining game '" + Guid.NewGuid() + "' place 1818 at 127.0.0.1\n");
+            if (args[0] == "--fakemenu") File.AppendAllText(log, "x Start\n"); // im Hauptmenue, noch in keinem Spiel
+            else if (log != null) File.AppendAllText(log, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + ",1,2,6,Info [FLog::Output] ! Joining game '" + Guid.NewGuid() + "' place 1818 at 127.0.0.1\n");
             using (MemoryStream wav = new MemoryStream())
             using (BinaryWriter w = new BinaryWriter(wav))
             using (System.Windows.Forms.Timer k = new System.Windows.Forms.Timer { Interval = Math.Max(1, kick) * 1000, Enabled = kick > 0 })
@@ -167,6 +168,8 @@ namespace RobloxManager
             Check("Startlink mit Ticket erlaubt", BrowserForm.IsAccountLaunchUri("roblox-player:1+launchmode:play+gameinfo:T+x:1"));
             Check("Startlink ohne Ticket abgelehnt", !BrowserForm.IsAccountLaunchUri("roblox-player:1+launchmode:play+gameinfo:+x:1")
                 && !BrowserForm.IsAccountLaunchUri("roblox://experiences/start?placeId=1") && !BrowserForm.IsAccountLaunchUri("calc:+gameinfo:T"));
+            string menu = BrowserForm.ToMenu("roblox-player:1+launchmode:play+gameinfo:T%2B1+launchtime:5+placelauncherurl:https%3A%2F%2Fx%3FplaceId%3D1818+browsertrackerid:7+robloxLocale:de_de+LaunchExp:PreferInApp");
+            Check("Startlink fuers Hauptmenue: Ticket bleibt, Spiel faellt weg", menu == "roblox-player:1+launchmode:app+gameinfo:T%2B1+launchtime:5+browsertrackerid:7+robloxLocale:de_de+LaunchExp:InApp" && BrowserForm.IsAccountLaunchUri(menu));
             Check("Nur echte Roblox-Seiten", BrowserForm.IsRobloxPage("https://www.roblox.com/home")
                 && !BrowserForm.IsRobloxPage("https://www.roblox.com.evil.test/") && !BrowserForm.IsRobloxPage("http://www.roblox.com/"));
 
@@ -1012,6 +1015,40 @@ namespace RobloxManager
             return f.TrayMenu.Items.Cast<ToolStripItem>().FirstOrDefault(i => i.Text.Contains(text));
         }
 
+        /// Start ins Hauptmenue, und was passiert, wenn man dort selbst ein Spiel waehlt
+        static Task Menu()
+        {
+            return WithFake(false, async (f, st, process) =>
+            {
+                string row = "state.accounts.find(a=>a.id===1)", other = "state.accounts.find(a=>a.id===156)";
+                args = "--fakemenu 90 0 \"" + logs + "\" 0";
+                await Js(f, "set('multi',true);setPlace('')");
+                await Until(f, "state.multi.active");
+                Check("Ohne Auswahl ist der Knopf gesperrt", await Js(f, "$('startMenu').disabled&&$('startMenu').offsetHeight>30") == "true");
+                await Js(f, "pickOnly(1);$('startMenu').click()");
+                Check("Startet ins Hauptmenue, ganz ohne Spiel", await Until(f, row + ".status==='running'&&" + row + ".lobby&&!state.busy&&rowOf1().includes('Im Roblox-Menü')".Replace("rowOf1()", "document.querySelector('.acc[data-id=\"1\"] .stat').textContent"), 15) && string.Join(",", asked) == "1:Menue");
+                args = normal;
+                await Js(f, "send('start',{ids:[156],place:'1818',server:'',force:true,mode:''})");
+                Check("Das Spiel eines anderen wird nicht verwechselt", await Until(f, other + ".status==='running'&&" + other + ".game==='Crossroads'", 15) && await Js(f, row + ".lobby&&!" + other + ".lobby") == "true");
+                await Task.Delay(2500);
+                Check("Zeit im Menue zaehlt nicht als Spielzeit", st.Data.Accounts.First(a => a.UserId == 1).PlayedTotal == 0 && st.Data.Accounts.First(a => a.UserId == 156).PlayedTotal > 1);
+                await Shot(f, "1-menue");
+                File.AppendAllText(Directory.GetFiles(logs).Single(x => File.ReadAllText(x).StartsWith("x Start")), "x ! Joining game '" + Guid.NewGuid() + "' place 1818 at 127.0.0.1\n");
+                Check("Im Menue ein Spiel gewaehlt: wird erkannt", await Until(f, "!" + row + ".lobby&&" + row + ".game==='Crossroads'&&" + row + ".onServer", 8));
+                await Js(f, "send('stop',{ids:[1,156]})");
+                await Until(f, "state.multi.running===0&&state.accounts.every(a=>a.status==='')", 8);
+                Check("Letzte Runde merkt sich das Menue", await Js(f, "state.round.places.includes('Hauptmenü')") == "true");
+                await Js(f, "document.querySelector('.acc[data-id=\"1\"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:330}))");
+                await Shot(f, "2-rechtsklick");
+                f.ClientSize = f.MinimumSize;
+                await Js(f, "closeCtx();$('openSettings').click();set('language','en')");
+                await Until(f, "ENGLISH&&state", 8);
+                await Js(f, "pickOnly(1);toggle(156)");
+                Check("Kleines Fenster: beide Knoepfe passen", await Js(f, "$('start').scrollWidth<=$('start').clientWidth&&$('startMenu').scrollWidth<=$('startMenu').clientWidth") == "true");
+                await Shot(f, "3-klein");
+            });
+        }
+
         /// Menue unten rechts, letzte Runde, Aufraeumen und "Roblox beim Beenden schliessen"
         static Task Quitting()
         {
@@ -1125,7 +1162,7 @@ namespace RobloxManager
             {
                 using (MainForm f = Open(st, process))
                 {
-                    f.GetLaunchUri = (a, t) => { asked.Add(a.UserId + ":" + (t.FollowId != 0 ? "F" + t.FollowId : t.JobId != null ? "J" + t.JobId : t.Server == null ? t.PlaceId.ToString() : "S" + t.Server.LinkCode)); return Task.FromResult("test"); };
+                    f.GetLaunchUri = (a, t) => { asked.Add(a.UserId + ":" + (t.Menu ? "Menue" : t.FollowId != 0 ? "F" + t.FollowId : t.JobId != null ? "J" + t.JobId : t.Server == null ? t.PlaceId.ToString() : "S" + t.Server.LinkCode)); return Task.FromResult("test"); };
                     f.OpenUri = uri => Process.Start(exe, args).Dispose();
                     f.LogDir = logs;
                     await f.Ready;
@@ -1290,6 +1327,8 @@ namespace RobloxManager
                     await Js(f, "document.querySelector('.dismiss').click()");
                     Check("x macht die Meldung weg, waehlt nichts aus", await Until(f, "state.accounts.find(a=>a.id===13).status===''&&!document.querySelector('.dismiss')&&!document.querySelector('.acc.err')&&!selected.size"));
                     f.GetLaunchUri = works;
+                    Action<string> open = f.OpenUri;
+                    f.OpenUri = uri => { open(uri); System.Threading.Thread.Sleep(2500); f.OpenUri = open; }; // der PC hakt beim ersten Start
                     args = "--fake 90 0 \"" + logs + "\" 6"; // fliegt nach 6 Sekunden vom Server, Fenster bleibt offen
                     await Js(f, "set('autoRestart',false);setPlace('1818');start([2])");
                     Check("Vor dem ersten Start: Hinweis auf Multi-Roblox", await Js(f, "$('ask').open&&$('askText').textContent.includes('Multi-Roblox jetzt ein')&&!state.busy") == "true" && asked.Count == 0);

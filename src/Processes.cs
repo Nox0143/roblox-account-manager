@@ -17,6 +17,7 @@ namespace RobloxManager
         public string JobId;   // gesetzt = genau dieser oeffentliche Server
         public long FollowId;  // gesetzt = diesem Spieler hinterher, PlaceId kommt dann von Roblox
         public string FollowName;
+        public bool Menu;      // kein Spiel, nur das Hauptmenue von Roblox
     }
 
     public class ExitInfo
@@ -100,9 +101,9 @@ namespace RobloxManager
 
         /// Wartet auf ein neues Spielfenster, das nach kurzer Zeit noch da ist. Auf neue Prozesse zu achten reicht nicht:
         /// Liegt schon ein Roblox im Hintergrund, oeffnet der das Spiel, und der neue Prozess endet nach ein paar Sekunden.
-        public async Task<bool> AttachNewAsync(long userId, Target target, ICollection<int> before, int timeoutSeconds)
+        public async Task<bool> AttachNewAsync(long userId, Target target, ICollection<int> before, int timeoutSeconds, DateTime? opened = null)
         {
-            DateTime launched = DateTime.UtcNow.AddSeconds(-1);
+            DateTime launched = (opened ?? DateTime.UtcNow).AddSeconds(-1);
             for (int i = 0; i < timeoutSeconds * 2; i++)
             {
                 await Task.Delay(500);

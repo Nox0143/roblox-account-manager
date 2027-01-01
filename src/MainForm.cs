@@ -394,6 +394,7 @@ namespace RobloxManager
                     await StartGuard(() => StartPlace(todo, (string)m["place"], server, (bool)m["force"], (string)m["mode"]));
                     if (from != null) PlanStop(from);
                     break;
+                case "startMenu": List<Account> calm = Ids(m); await StartGuard(() => StartAccounts(calm, a => new Target { Menu = true }, (string)m["mode"])); break;
                 case "follow":
                     List<Account> fans = Ids(m);
                     long star = Convert.ToInt64(m["user"]);
@@ -1150,7 +1151,7 @@ namespace RobloxManager
 
         Target TargetOf(RoundItem r)
         {
-            return new Target { PlaceId = r.PlaceId, Server = store.Data.Servers.FirstOrDefault(s => s.Id == r.ServerId), FollowId = r.FollowId, FollowName = r.FollowName };
+            return new Target { PlaceId = r.PlaceId, Server = store.Data.Servers.FirstOrDefault(s => s.Id == r.ServerId), FollowId = r.FollowId, FollowName = r.FollowName, Menu = r.Menu };
         }
 
         /// Laeuft schon ein Account, gehoeren die neuen zur selben Runde.
@@ -1161,7 +1162,7 @@ namespace RobloxManager
             {
                 Target t = targetOf(a);
                 store.Data.Round.RemoveAll(r => r.UserId == a.UserId);
-                store.Data.Round.Add(new RoundItem { UserId = a.UserId, PlaceId = t.Server == null ? t.PlaceId : t.Server.PlaceId, ServerId = t.Server == null ? "" : t.Server.Id, FollowId = t.FollowId, FollowName = t.FollowName });
+                store.Data.Round.Add(new RoundItem { UserId = a.UserId, PlaceId = t.Server == null ? t.PlaceId : t.Server.PlaceId, ServerId = t.Server == null ? "" : t.Server.Id, FollowId = t.FollowId, FollowName = t.FollowName, Menu = t.Menu });
             }
             store.Save();
         }
@@ -1169,7 +1170,7 @@ namespace RobloxManager
         async Task StartRound(string mode)
         {
             Dictionary<long, Target> targets = store.Data.Round.ToDictionary(r => r.UserId, TargetOf);
-            List<Account> todo = RoundAccounts().Where(a => targets[a.UserId].PlaceId != 0 || targets[a.UserId].Server != null || targets[a.UserId].FollowId != 0).ToList();
+            List<Account> todo = RoundAccounts().Where(a => targets[a.UserId].Menu || targets[a.UserId].PlaceId != 0 || targets[a.UserId].Server != null || targets[a.UserId].FollowId != 0).ToList();
             if (todo.Count > 0) await StartAccounts(todo, a => targets[a.UserId], mode);
         }
 
@@ -1188,7 +1189,8 @@ namespace RobloxManager
             foreach (Account a in store.Data.Accounts.Where(x => !tracker.IsRunning(x.UserId)))
             {
                 if (a.Run == null) continue;
-                if (tracker.Adopt(a.UserId, a.Run, new Target { PlaceId = a.Run.PlaceId, Server = store.Data.Servers.FirstOrDefault(s => s.Id == a.Run.ServerId) })) status[a.UserId] = "running";
+                if (tracker.Adopt(a.UserId, a.Run, new Target { PlaceId = a.Run.PlaceId, Server = store.Data.Servers.FirstOrDefault(s => s.Id == a.Run.ServerId),
+                    Menu = a.Run.PlaceId == 0 && string.IsNullOrEmpty(a.Run.ServerId) })) status[a.UserId] = "running";
                 else a.Run = null;
             }
             if (Set.MultiRoblox) AcquireMulti();
@@ -1232,11 +1234,13 @@ namespace RobloxManager
         {
             Target t = tracker.TargetOf(a.UserId);
             if (t == null) return;
+            GameLog g;
+            if (t.Menu && games.TryGetValue(a.UserId, out g) && g.PlaceId != 0) t = new Target { PlaceId = g.PlaceId }; // im Menue selbst ein Spiel gewaehlt
             Unmute(a);
             tracker.Stop(a.UserId);
             for (int i = 0; i < 20 && tracker.IsRunning(a.UserId); i++) await Task.Delay(250);
             // ohne JobId: der alte Server kann weg sein
-            await Relaunch(a, new Target { Server = t.Server, PlaceId = t.PlaceId, FollowId = t.FollowId, FollowName = t.FollowName });
+            await Relaunch(a, new Target { Server = t.Server, PlaceId = t.PlaceId, FollowId = t.FollowId, FollowName = t.FollowName, Menu = t.Menu });
         }
 
         Task Relaunch(Account a, Target t)
@@ -1352,12 +1356,13 @@ namespace RobloxManager
                 if (!multi.Active) tracker.ExpectExits();
                 ICollection<int> before = tracker.Games().Keys;
                 if (a.Muted && On("sound")) quietBefore = before;
+                DateTime opened = DateTime.UtcNow; // vorher merken: hakt der PC beim Oeffnen, waere es sonst zu spaet
                 OpenUri(uri);
                 a.LastStarted = Store.NowMs();
                 if (t.Server != null) { t.Server.LastUsed = a.LastStarted; t.PlaceId = t.Server.PlaceId; }
                 if (t.PlaceId > 0) store.RememberPlace(t.PlaceId, gameNames.ContainsKey(t.PlaceId) ? gameNames[t.PlaceId] : "");
                 Task icons = LoadGameIcons();
-                if (!await tracker.AttachNewAsync(a.UserId, t, before, 45))
+                if (!await tracker.AttachNewAsync(a.UserId, t, before, 45, opened))
                 {
                     quietBefore = null;
                     Sound.Apply(tracker.Snapshot().Keys.Where(p => !before.Contains(p)).ToDictionary(p => p, p => false));
@@ -1368,7 +1373,7 @@ namespace RobloxManager
                 if (cancelCurrent) { StopAccounts(new List<Account> { a }); return; } // das Fenster war schon unterwegs
                 a.Run = tracker.InfoOf(a.UserId);
                 store.Save();
-                Log(t.FollowId != 0 ? "{name} folgt " + t.FollowName + "." : t.Server == null ? "{name} gestartet." : "{name} auf \"" + t.Server.Name + "\" gestartet.", "ok", a);
+                Log(t.Menu ? "{name} im Hauptmenü gestartet." : t.FollowId != 0 ? "{name} folgt " + t.FollowName + "." : t.Server == null ? "{name} gestartet." : "{name} auf \"" + t.Server.Name + "\" gestartet.", "ok", a);
             }
             catch (Exception ex) { Fail(a, "error", "{name}: " + ex.Message); }
             finally { quietBefore = null; }
@@ -1382,7 +1387,7 @@ namespace RobloxManager
                 f.Show();
                 await f.InitAsync();
                 bool unresolved = t.Server != null && t.Server.PlaceId == 0, follow = t.FollowId != 0;
-                long place = t.Server == null ? t.PlaceId : t.Server.PlaceId;
+                long place = t.Menu ? AnyPlace : t.Server == null ? t.PlaceId : t.Server.PlaceId;
                 if (!await f.GoAsync(unresolved || follow ? "https://www.roblox.com/home" : "https://www.roblox.com/games/start?placeId=" + place))
                 {
                     Fail(a, "error", "{name}: Roblox-Seite nicht erreichbar (" + f.LastNavigation + "). Stimmt die Place-ID?");
@@ -1422,7 +1427,7 @@ namespace RobloxManager
                     () => Log("{name}: Roblox braucht dich kurz, schau ins Browserfenster.", "err", a));
                 f.Close();
                 if (uri == null) Fail(a, "error", "{name}: Start abgebrochen oder Zeit abgelaufen.");
-                return uri;
+                return uri != null && t.Menu ? BrowserForm.ToMenu(uri) : uri;
             }
         }
 
@@ -1488,7 +1493,9 @@ namespace RobloxManager
                 if (!games.TryGetValue(a.UserId, out g))
                 {
                     DateTime? since = tracker.SearchFrom(a.UserId);
-                    if (since != null) g = GameLog.FindJoin(LogDir, since.Value, games.Values.Select(x => x.FilePath).ToList());
+                    // Aus dem Hauptmenue kann jederzeit ein Spiel starten. Die Suche nach dem naechsten Beitritt koennte den eines anderen Accounts erwischen.
+                    if (tracker.TargetOf(a.UserId).Menu) g = GameLog.Find(LogDir, new DateTime(tracker.InfoOf(a.UserId).Started, DateTimeKind.Utc), games.Values.Select(x => x.FilePath).ToList());
+                    else if (since != null) g = GameLog.FindJoin(LogDir, since.Value, games.Values.Select(x => x.FilePath).ToList());
                     if (g == null) { LearnName(tracker.TargetOf(a.UserId).PlaceId); continue; }
                     games[a.UserId] = g;
                 }
@@ -1529,6 +1536,14 @@ namespace RobloxManager
             return t == null ? "" : games.TryGetValue(a.UserId, out g) && g.PlaceId != 0 ? NameOf(g.PlaceId) : NameOf(t.PlaceId);
         }
 
+        bool InMenu(Account a)
+        {
+            GameLog g;
+            Target t = tracker.TargetOf(a.UserId);
+            bool known = games.TryGetValue(a.UserId, out g);
+            return known && g.Left || t != null && t.Menu && (!known || g.JobId == "");
+        }
+
         void CountPlaytime()
         {
             double seconds = (DateTime.UtcNow - lastCount).TotalSeconds;
@@ -1536,7 +1551,9 @@ namespace RobloxManager
             if (seconds <= 0 || seconds > 10 || !On("playtime")) return; // der PC hat geschlafen
             foreach (Account a in store.Data.Accounts.Where(x => StatusOf(x) == "running" && tracker.IsRunning(x.UserId)))
             {
-                a.AddPlayed(DateTime.Now, seconds, tracker.TargetOf(a.UserId).PlaceId);
+                Target t = tracker.TargetOf(a.UserId);
+                if (t.Menu && InMenu(a)) continue;
+                a.AddPlayed(DateTime.Now, seconds, t.Menu ? games[a.UserId].PlaceId : t.PlaceId);
                 unsavedPlay += seconds;
             }
             if (unsavedPlay < 60) return;
@@ -1636,7 +1653,7 @@ namespace RobloxManager
                 multi = new { active = multi.Active, running = processes.Count, ram = processes.Values.Sum() / 1048576, idle = idle },
                 free = Memory.FreeMb(),
                 checking = checking,
-                round = new { ids = round.Select(r => r.UserId), places = round.Select(r => r.FollowId != 0 ? "@" + r.FollowName : TargetOf(r).Server != null ? TargetOf(r).Server.Name : NameOf(r.PlaceId)).Distinct() },
+                round = new { ids = round.Select(r => r.UserId), places = round.Select(r => r.Menu ? L.T("Hauptmenü", "Main menu") : r.FollowId != 0 ? "@" + r.FollowName : TargetOf(r).Server != null ? TargetOf(r).Server.Name : NameOf(r.PlaceId)).Distinct() },
                 settings = new
                 {
                     multi = Set.MultiRoblox, skipAsk = Set.SkipMultiAsk, startupCheck = Set.StartupCheck, autoRestart = Set.AutoRestart,
@@ -1680,7 +1697,7 @@ namespace RobloxManager
                     last = a.LastStarted,
                     status = StatusOf(a),
                     muted = a.Muted,
-                    game = PlayingOf(a), lobby = games.ContainsKey(a.UserId) && games[a.UserId].Left,
+                    game = PlayingOf(a), lobby = InMenu(a),
                     onServer = games.ContainsKey(a.UserId) && games[a.UserId].JobId != "",
                     today = (int)(a.PlayedSince(today) / 60), week = (int)(a.PlayedSince(monday) / 60), total = (int)(a.PlayedTotal / 60),
                     ram = processes.ContainsKey(tracker.Pid(a.UserId)) ? processes[tracker.Pid(a.UserId)] / 1048576 : 0,

@@ -7,12 +7,14 @@ const COLORS = [[T("Blau"), "#2f7bff"], [T("Türkis"), "#0f9fb8"], [T("Grün"), 
 const selected = new Set(), rows = new Map();
 let state = null, filter = "", editId = 0, serverId = "", dragId = 0, greeted = false;
 let presetId = "", presetPicks = new Set(), pinMode = "";
-let hits = null, presetDays = new Set(), playtime = null, playAsTable = false, miniHeight = 0;
+let renaming = "", drawing = false, undoText = "", undoTimer = 0, dragFrom = [], dragFolder = ""; // renaming: Schlüssel der Zeile, deren Name gerade getippt wird
+const homes = new Map(); // Account -> Ordner, in dem er zuletzt angeklickt wurde
+let hits = null, presetDays = new Set(), playtime = null, playAsTable = false;
 const has = part => !state.settings.hidden.includes(part); // Widget sichtbar oder Funktion an?
 // Was sich unter T("Anpassen") schalten lässt. Die Namen stehen auch in src/Core.cs (Settings.Parts).
 const PARTS = {
   partsList: [
-    ["tags", T("Gruppen"), T("Die kleinen Schilder neben den Accounts.")], ["rowram", T("RAM"), T("Steht bei laufenden Accounts.")],
+    ["tags", T("Kleine Schilder"), T("Eigenes Spiel und weitere Ordner eines Accounts.")], ["rowram", T("RAM"), T("Steht bei laufenden Accounts.")],
     ["rowtime", T("Spielzeit"), T("Wie lange ein laufender Account heute schon spielt.")],
     ["sound", T("Ton pro Account"), T("Accounts einzeln stummschalten.")], ["join", T("Zum Server holen"), T("Andere Accounts auf denselben Server holen.")]],
   partsSide: [
@@ -22,7 +24,7 @@ const PARTS = {
     ["servers", T("Privatserver"), T("Der Tab mit gespeicherten Links.")], ["log", T("Verlauf"), T("Der Tab mit den letzten Ereignissen.")]],
   partsApp: [
     ["facts", T("Übersicht oben"), T("Laufende Accounts, Spielzeit und RAM.")], ["footer", T("Fußzeile"), T("Hinweise, RAM und „Fenster anordnen“.")],
-    ["layout", T("Fenster anordnen"), T("Anordnen in der Fußzeile.")], ["mini", T("Mini-Ansicht"), T("Kleines Fenster, das immer vorne bleibt.")],
+    ["layout", T("Fenster anordnen"), T("Anordnen in der Fußzeile.")],
     ["playtime", T("Spielzeit zählen"), T("Nur auf diesem PC gespeichert.")], ["kick", T("Rauswurf erkennen"), T("Meldet, wenn ein Account vom Server fliegt.")],
     ["help", T("Info-Knöpfe"), T("Die kleinen i mit Erklärungen. Das Fragezeichen oben bleibt.")]]
 };
@@ -67,89 +69,246 @@ const statusText = a => a.status !== "running" ? (STATUS[a.status] || ["", ""])[
 const live = a => a.status === "running" || a.status === "kicked"; // Fenster ist offen
 const pending = a => a.status === "starting" || a.status === "queued" || a.status === "cancelling";
 const canStart = () => !state.busy || state.launching && state.multi.active; // während ein Account lädt, stellt sich der nächste an
-const inFilter = a => !filter || (filter === "*" ? a.fav : a.groups.includes(filter.slice(1)));
+const byId = id => state.accounts.find(a => a.id === id);
+const resting = a => !live(a) && !pending(a);
+const filed = () => state.folders.length > 0 && !filter && !$("search").value.trim(); // beim Suchen und Filtern gibt es eine einfache Liste
+const foldersOf = id => state.folders.filter(f => f.accounts.includes(id));
+const members = f => sorted(f.accounts.map(byId).filter(Boolean));
+// Der Ordner, der beim Starten zählt: wo zuletzt geklickt wurde, sonst der erste
+function homeOf(id) {
+  const all = foldersOf(id), f = all.find(x => x.id === homes.get(id)) || all[0];
+  return f ? f.id : "";
+}
 
+// Alle sichtbaren Accounts, jeder nur einmal, in der Reihenfolge der Liste
 function visible() {
-  const q = $("search").value.trim().toLowerCase(), by = state.settings.sort;
-  const list = state.accounts.filter(a => inFilter(a) && (!q || (a.label + " " + a.sub).toLowerCase().includes(q)));
+  if (filed()) return [...new Set([...state.folders.flatMap(members), ...sorted(state.accounts)])];
+  const q = $("search").value.trim().toLowerCase();
+  return sorted(state.accounts.filter(a => (!filter || a.fav) && (!q || (a.label + " " + a.sub).toLowerCase().includes(q))));
+}
+function sorted(list) {
+  const by = state.settings.sort;
   const cmp = { name: (a, b) => a.label.localeCompare(b.label, "de"), last: (a, b) => b.last - a.last,
     status: (a, b) => (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9) }[by] || (() => 0);
   return list.sort((a, b) => b.fav - a.fav || cmp(a, b));
 }
 
-function accountRow(a, drag) {
+function accountRow(a, drag, home) {
+  const key = home + ":" + a.id, others = foldersOf(a.id).filter(f => f.id !== home);
   const st = STATUS[a.status] || ["", a.last ? T("Offline · zuletzt {0}", ago(a.last)) : T("Offline")], on = live(a);
-  const box = h("input", { type: "checkbox", onchange: () => toggle(a.id) });
+  const box = h("input", { type: "checkbox", onchange: () => toggle(a.id, home) });
   box.setAttribute("aria-label", T("{0} auswählen", a.label));
-  box.dataset.key = "c" + a.id;
+  box.dataset.key = "c" + key;
   const front = e => { e.stopPropagation(); if (!sweep.done) send("focus", { id: a.id }); };
-  const el = h("div", { className: "acc " + st[0] + (on ? " live" : ""), oncontextmenu: e => openCtx(e, a.id), onclick: e => { if (!sweep.done) e.ctrlKey ? toggle(a.id) : pickOnly(a.id); },
+  const el = h("div", { className: "acc " + st[0] + (on ? " live" : "") + (home ? " in" : ""), oncontextmenu: e => openCtx(e, a.id, home), onclick: e => { if (!sweep.done) e.ctrlKey ? toggle(a.id, home) : pickOnly(a.id, home); },
     ondblclick: e => { if (on && !e.target.closest("button, label")) front(e); }, title: on && !state.settings.showAvatars ? T("Doppelklick holt das Roblox-Fenster nach vorn") : "" },
-    drag ? h("span", { className: "grip", title: T("Ziehen zum Sortieren") }, icon("grip")) : null,
+    drag ? h("span", { className: "grip", title: state.folders.length ? T("Ziehen zum Sortieren oder in einen Ordner. Mit Strg bleibt er auch im alten.") : T("Ziehen zum Sortieren") }, icon("grip")) : null,
     h("label", { className: "check", onclick: e => e.stopPropagation() }, box, icon("check")),
     h("div", on ? { className: "avatar", title: T("Klick holt das Roblox-Fenster nach vorn"), onclick: front } : { className: "avatar" }, a.avatar ? h("img", { src: a.avatar, alt: "", draggable: false }) : a.label[0].toUpperCase()),
     h("div", { className: "who" },
-      h("div", {}, a.color ? h("i", { className: "mark c-" + a.color }) : null, h("b", { textContent: a.label }), a.sub ? h("span", { textContent: a.sub }) : null,
+      h("div", {}, a.color ? h("i", { className: "mark c-" + a.color }) : null, renaming === key ? nameInput(a.nick, a.label, 40, name => send("rename", { id: a.id, name })) : h("b", { textContent: a.label }), a.sub ? h("span", { textContent: a.sub }) : null,
         a.note ? h("span", { className: "note", textContent: a.note, title: a.note }) : null),
       h("div", { className: "stat", title: a.status === "running" ? statusText(a) : "" }, h("i", { className: "dot" }), statusText(a) || st[1], h("span", { className: "ram" }),
-        a.status === "error" || a.status === "crash" ? iconBtn("close", T("Meldung ausblenden"), "dismiss", "d" + a.id, () => send("dismiss", { id: a.id })) : null)),
-    h("div", { className: "tags" }, a.own ? h("span", { className: "tag own", title: T("Eigenes Spiel") }, a.ownIcon ? h("img", { src: a.ownIcon, alt: "" }) : icon("play"), a.ownName || String(a.own)) : null,
-      ...a.groups.map(g => h("span", { className: "tag", textContent: g }))),
+        a.status === "error" || a.status === "crash" ? iconBtn("close", T("Meldung ausblenden"), "dismiss", "d" + key, () => send("dismiss", { id: a.id })) : null)),
+    h("div", { className: "tags" }, a.own ? h("span", { className: "tag own", title: T("Eigenes Spiel: {0}", a.ownName || a.own) }, a.ownIcon ? h("img", { src: a.ownIcon, alt: "" }) : icon("play"), h("span", { textContent: a.ownName || a.own })) : null,
+      others.length ? h("span", { className: "tag in", title: (home ? T("Auch in: {0}", others.map(f => f.name).join(", ")) : others.map(f => f.name).join(", ")) }, icon("folder"), h("span", { textContent: home ? "+" + others.length : others[0].name + (others.length > 1 ? " +" + (others.length - 1) : "") })) : null),
     h("div", { className: "tools" },
-      iconBtn("star", a.fav ? T("Kein Favorit mehr") : T("Als Favorit markieren"), "star" + (a.fav ? " on" : ""), "f" + a.id, () => send("favorite", { id: a.id })),
-      on && has("sound") ? iconBtn(a.muted ? "mute" : "sound", a.muted ? T("Ton einschalten") : T("Stummschalten"), a.muted ? "off" : "", "m" + a.id, () => send("mute", { id: a.id })) : null,
-      a.status === "running" && has("join") ? iconBtn("users", T("Ausgewählte Accounts auf diesen Server holen"), "", "j" + a.id, () => joinTo(a), !canStart() || !a.onServer) : null,
-      a.status === "kicked" ? iconBtn("refresh", T("Neu verbinden"), "go", "r" + a.id, () => send("reconnect", { id: a.id }), state.busy) : null,
+      iconBtn("star", a.fav ? T("Kein Favorit mehr") : T("Als Favorit markieren"), "star" + (a.fav ? " on" : ""), "f" + key, () => send("favorite", { id: a.id })),
+      on && has("sound") ? iconBtn(a.muted ? "mute" : "sound", a.muted ? T("Ton einschalten") : T("Stummschalten"), a.muted ? "off" : "", "m" + key, () => send("mute", { id: a.id })) : null,
+      a.status === "running" && has("join") ? iconBtn("users", T("Ausgewählte Accounts auf diesen Server holen"), "", "j" + key, () => joinTo(a), !canStart() || !a.onServer) : null,
+      a.status === "kicked" ? iconBtn("refresh", T("Neu verbinden"), "go", "r" + key, () => send("reconnect", { id: a.id }), state.busy) : null,
       on
-        ? iconBtn("stop", T("Beenden"), "", "p" + a.id, () => send("stop", { ids: [a.id] }))
-        : pending(a) ? iconBtn("close", T("Start abbrechen"), "", "p" + a.id, () => send("cancel", { ids: [a.id] }), a.status === "cancelling")
-        : iconBtn("play", T("Nur diesen starten"), "go", "p" + a.id, () => startHere([a.id]), !canStart()),
-      iconBtn("edit", T("Bearbeiten"), "", "e" + a.id, () => openEdit(a))));
+        ? iconBtn("stop", T("Beenden"), "", "p" + key, () => send("stop", { ids: [a.id] }))
+        : pending(a) ? iconBtn("close", T("Start abbrechen"), "", "p" + key, () => send("cancel", { ids: [a.id] }), a.status === "cancelling")
+        : iconBtn("play", T("Nur diesen starten"), "go", "p" + key, () => { homes.set(a.id, home); startHere([a.id]); }, !canStart()),
+      iconBtn("edit", T("Bearbeiten"), "", "e" + key, () => openEdit(a))));
   el.dataset.id = a.id;
-  if (drag) makeDraggable(el, a.id);
+  el.dataset.home = home;
+  if (drag) makeDraggable(el, a.id, home);
   return el;
 }
 
-function makeDraggable(el, id) {
-  const clear = () => el.classList.remove("before", "after"), grip = el.querySelector(".grip");
+function grab(el) {
+  const grip = el.querySelector(".grip");
   grip.onmousedown = () => el.draggable = true; // nur am Griff, sonst wählt Ziehen mehrere aus
   grip.onmouseup = () => el.draggable = false;
-  const below = e => { const r = el.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
-  el.ondragstart = e => { dragId = id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); el.classList.add("drag"); };
+}
+const lowerHalf = (e, el) => { const r = el.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
+const unmark = el => el.classList.remove("before", "after", "into");
+// Legt die gezogenen Accounts ab. Normal heißt verschieben, mit Strg kommen sie zusätzlich dazu.
+function drop(e, to, target = 0, after = false) {
+  const ids = selected.has(dragId) && selected.size > 1 ? visible().filter(a => selected.has(a.id)).map(a => a.id) : [dragId];
+  showUndo("");
+  send("place", { ids, from: ids.map(id => id === dragId ? dragFrom : homeOf(id)), to, target, after, copy: e.ctrlKey && to !== "" });
+}
+function makeDraggable(el, id, home) {
+  const order = state.settings.sort === "custom";
+  grab(el);
+  el.ondragstart = e => { dragId = id; dragFrom = home; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", ""); el.classList.add("drag"); };
   el.ondragend = () => { dragId = 0; el.draggable = false; el.classList.remove("drag"); };
   el.ondragover = e => {
-    if (!dragId || dragId === id) return;
+    if (!dragId || dragId === id || !order && dragFrom === home) return;
     e.preventDefault();
-    clear();
-    el.classList.add(below(e) ? "after" : "before");
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = e.ctrlKey && home ? "copy" : "move";
+    unmark(el);
+    if (order) el.classList.add(lowerHalf(e, el) ? "after" : "before");
   };
-  el.ondragleave = clear;
-  el.ondrop = e => { e.preventDefault(); clear(); if (dragId && dragId !== id) send("move", { id: dragId, target: id, after: below(e) }); };
+  el.ondragleave = () => unmark(el);
+  el.ondrop = e => { e.preventDefault(); e.stopPropagation(); unmark(el); if (dragId && dragId !== id) drop(e, home, order ? id : 0, lowerHalf(e, el)); };
 }
 
 // Baut eine Zeile nur neu, wenn sich etwas geändert hat. So laufen Animationen sauber durch.
-function rowFor(a) {
-  const drag = state.settings.sort === "custom", sig = JSON.stringify([{ ...a, ram: 0, today: 0, week: 0, total: 0 }, state.busy, canStart(), ago(a.last), drag, state.settings.hidden, state.settings.showAvatars]);
-  let r = rows.get(a.id);
-  if (!r || r.sig !== sig) {
-    const el = accountRow(a, drag);
+function rowFor(a, home = "") {
+  const drag = state.settings.sort === "custom" || filed(), key = home + ":" + a.id;
+  const sig = JSON.stringify([{ ...a, ram: 0, today: 0, week: 0, total: 0 }, state.busy, canStart(), ago(a.last), drag, state.settings.sort, state.settings.hidden, state.settings.showAvatars, foldersOf(a.id).map(f => f.name), state.folders.length > 0, renaming === key]);
+  let r = rows.get(key);
+  if (!r || r.sig !== sig && !(renaming === key && r.el.querySelector(".rename"))) {
+    const el = accountRow(a, drag, home);
     if (!r) {
       el.classList.add("new");
       el.style.animationDelay = Math.min(rows.size, 10) * 45 + "ms";
       el.onanimationend = e => { if (e.target === el) el.classList.remove("new"); };
     }
-    rows.set(a.id, r = { sig, el });
+    rows.set(key, r = { sig, el });
   }
   const on = selected.has(a.id);
   r.el.classList.toggle("sel", on);
-  r.el.querySelector("input").checked = on;
-  r.el.querySelector(".ram").textContent = (a.ram && has("rowram") ? " · " + gb(a.ram) + " RAM" : "") + (a.status === "running" && a.today && has("rowtime") ? " · " + T("heute {0}", span(a.today)) : "");
+  r.el.querySelector(".check input").checked = on;
+  r.el.querySelector(".ram").textContent = (a.ram && has("rowram") ? " · " + gb(a.ram) + " RAM" : "") + (a.status === "running" && a.today && has("rowtime") ? " · " + T("heute {0}", span(a.today)) : "") + (a.ends ? " · " + T("bis {0}", a.ends) : "");
   return r.el;
 }
-function toggle(id) {
+function toggle(id, home = "") {
   selected.has(id) ? selected.delete(id) : selected.add(id);
+  homes.set(id, home);
   render();
 }
+
+// ---------- Umbenennen direkt in der Zeile ----------
+function nameInput(value, hint, max, save) {
+  let over = false;
+  const done = ok => {
+    if (over || drawing) return; // beim Neuzeichnen der Liste verliert das Feld kurz den Fokus
+    over = true;
+    renaming = "";
+    if (ok && input.value.trim() !== value) save(input.value.trim());
+    render();
+  };
+  const input = h("input", { className: "rename", value, placeholder: hint, maxLength: max, spellcheck: false, autocomplete: "off", onblur: () => done(true), onclick: e => e.stopPropagation(), ondblclick: e => e.stopPropagation(),
+    onkeydown: e => { e.stopPropagation(); if (e.key === "Enter") done(true); else if (e.key === "Escape") done(false); } });
+  input.setAttribute("aria-label", T("Name"));
+  return input;
+}
+function rename(key) {
+  renaming = key;
+  render();
+  const input = document.querySelector(".rename");
+  if (!input) { renaming = ""; return false; }
+  input.scrollIntoView({ block: "nearest" });
+  input.focus();
+  input.select();
+  return true;
+}
+
+// ---------- Ordner ----------
+const heads = new Map();
+const serverOf = f => state.servers.find(s => s.id === f.server);
+const PICKS = { "": T("Roblox entscheidet"), empty: T("Möglichst leerer Server"), together: T("Alle auf denselben, möglichst leeren Server"), spread: T("Jeder auf einen anderen Server"), id: T("Bestimmter Server") };
+const folderGoal = f => { const s = serverOf(f); return s ? s.name || T("Privatserver") : f.place ? f.placeName || String(f.place) : ""; };
+function folderRow(f) {
+  const list = members(f), run = list.filter(live).length, idle = list.some(resting), key = "F" + f.id, s = serverOf(f), pic = s ? s.icon : f.icon, goal = folderGoal(f);
+  const el = h("div", { className: "folder c-" + f.color + (f.closed ? " closed" : ""), oncontextmenu: e => openFolderCtx(e, f.id), onclick: () => { if (!sweep.done && renaming !== key) fold(f); } },
+    h("span", { className: "grip", title: T("Ziehen zum Sortieren") }, icon("grip")),
+    iconBtn("down", f.closed ? T("Aufklappen") : T("Zuklappen"), "small fold", "t" + f.id, () => fold(f)),
+    h("span", { className: "fpic" }, pic ? h("img", { src: pic, alt: "", draggable: false }) : icon("folder")),
+    h("div", { className: "who" }, h("div", {}, renaming === key ? nameInput(f.name, f.name, 40, name => send("renameFolder", { folder: f.id, name })) : h("b", { textContent: f.name }), goal ? h("span", { textContent: goal, title: goal }) : null)),
+    h("span", { className: "fcount" + (run ? " run" : ""), textContent: run ? T("{0} von {1} laufen", run, list.length) : plural(list.length) }),
+    h("div", { className: "tools" },
+      iconBtn("play", goal ? T("Alle in „{0}“ starten", goal) : T("Alle im Ordner starten"), "go", "fs" + f.id, () => startFolder(f.id), !idle || !canStart()),
+      iconBtn("edit", T("Ordner bearbeiten"), "", "fe" + f.id, () => openFolder(f.id))));
+  el.dataset.folder = f.id;
+  grab(el);
+  el.ondragstart = e => { dragFolder = f.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); el.classList.add("drag"); };
+  el.ondragend = () => { dragFolder = ""; el.draggable = false; el.classList.remove("drag"); };
+  dropInto(el, f.id);
+  return el;
+}
+// Hier kann man Accounts, ein Lieblingsspiel oder einen anderen Ordner loslassen
+function dropInto(el, id) {
+  el.ondragover = e => {
+    if (!dragId && !dragFav && (!dragFolder || dragFolder === id)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = dragId && e.ctrlKey ? "copy" : "move";
+    unmark(el);
+    el.classList.add(!dragFolder ? "into" : lowerHalf(e, el) ? "after" : "before");
+  };
+  el.ondragleave = () => unmark(el);
+  el.ondrop = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    unmark(el);
+    if (dragId) drop(e, id);
+    else if (dragFav) send("folderGame", { folder: id, id: dragFav, name: (state.places.find(p => p.id === dragFav) || { name: "" }).name });
+    else if (dragFolder && dragFolder !== id) send("moveFolder", { folder: dragFolder, target: id, after: lowerHalf(e, el) });
+  };
+}
+const fold = f => send("foldFolder", { folder: f.id, closed: !f.closed });
+function folderParts(f) {
+  const list = members(f), key = "F" + f.id, sig = JSON.stringify([f, list.map(a => live(a) ? 2 : pending(a) ? 1 : 0), serverOf(f), canStart(), renaming === key]);
+  let r = heads.get(f.id);
+  if (!r) {
+    heads.set(f.id, r = { empty: h("div", { className: "fempty", textContent: T("Zieh Accounts hierher, oder Rechtsklick auf einen Account und „Ordner“.") }) });
+    dropInto(r.empty, f.id);
+  }
+  if (r.sig !== sig && !(renaming === key && r.el && r.el.querySelector(".rename"))) { r.el = folderRow(f); r.sig = sig; }
+  return [r.el, ...(f.closed ? [] : list.length ? list.map(a => rowFor(a, f.id)) : [r.empty])];
+}
+function startFolder(id) {
+  const f = state.folders.find(x => x.id === id), list = members(f), ids = list.filter(resting).map(a => a.id);
+  if (!ids.length) return;
+  if (ids.length < list.length) say(list.length - ids.length === 1 ? T("Einer läuft schon und bleibt, wie er ist.") : T("{0} laufen schon und bleiben, wie sie sind.", list.length - ids.length));
+  if (follow && !f.place && !serverOf(f)) return startHere(ids);
+  start(ids, "", undefined, false, "", null, "", f);
+}
+let folderId = "", folderColor = "";
+const stopTimes = now => [...new Set([0, 30, 60, 120, 180, 240, 360, 480, 720, now])].sort((a, b) => a - b).map(t => h("option", { value: t, textContent: !t ? T("Nie") : t % 60 ? span(t) : T("{0} Std.", t / 60) }));
+function openFolder(id) {
+  const f = state.folders.find(x => x.id === id);
+  folderId = id;
+  $("folderName").value = f.name;
+  $("folderPlace").value = f.place || "";
+  $("folderGame").textContent = f.placeName;
+  $("folderUse").hidden = !game || game.result !== "ok" || game.id === f.place;
+  $("folderUse").textContent = game && game.result === "ok" ? T("„{0}“ nehmen", game.name) : "";
+  $("folderServer").replaceChildren(h("option", { value: "", textContent: T("Öffentlicher Server") }), ...state.servers.map(s => h("option", { value: s.id, textContent: s.name })));
+  $("folderServer").value = serverOf(f) ? f.server : "";
+  $("folderPick").replaceChildren(...["", "empty", "together", "spread"].map(k => h("option", { value: k, textContent: PICKS[k] })));
+  $("folderPick").value = f.pick;
+  $("folderStop").replaceChildren(...stopTimes(f.stopAfter));
+  $("folderStop").value = f.stopAfter;
+  $("folderMore").open = !!(f.pick || f.stopAfter);
+  const colors = color => { folderColor = color; $("folderColors").replaceChildren(...markButtons(color, colors)); };
+  colors(f.color);
+  folderFields();
+  $("folder").showModal();
+  $("folderName").select();
+}
+function folderFields() { $("folderPublic").hidden = $("folderPickBox").hidden = !!$("folderServer").value; }
+function saveFolder() {
+  send("editFolder", { folder: folderId, name: $("folderName").value, color: folderColor, server: $("folderServer").value, place: $("folderPlace").value, pick: $("folderPick").value, stopAfter: +$("folderStop").value });
+  $("folder").close();
+}
+function removeFolder(id) { send("removeFolder", { folder: id }); } // ohne Rückfrage, dafür mit „Rückgängig“
+
+// Steht in der Fußzeile, bis etwas Neues passiert oder die Zeit um ist. Strg + Z geht auch.
+function showUndo(text) {
+  clearTimeout(undoTimer);
+  undoText = text;
+  if (text) undoTimer = setTimeout(() => showUndo(""), 15000);
+  render();
+}
+function undo() { showUndo(""); send("undo"); }
 
 // ---------- Rechtsklick-Menü ----------
 const MARKS = [["", T("Keine Farbe")], ["red", T("Rot")], ["orange", T("Orange")], ["yellow", T("Gelb")], ["green", T("Grün")], ["blue", T("Blau")], ["purple", T("Lila")], ["pink", T("Pink")]];
@@ -163,13 +322,58 @@ function markButtons(current, pick) {
   });
 }
 function closeCtx() { $("ctx").hidden = true; $("ctx").replaceChildren(); }
+function ctxItem(ic, text, fn, disabled) {
+  const b = h("button", { onclick: () => { closeCtx(); fn(); }, disabled: !!disabled }, ic ? icon(ic) : h("span", { className: "noicon" }), h("span", { textContent: text }));
+  b.setAttribute("role", "menuitem");
+  return b;
+}
+function showCtx(e, parts) {
+  e.preventDefault();
+  const box = $("ctx"), key = !e.clientX && !e.clientY, r = (e.currentTarget || $("list")).getBoundingClientRect();
+  ctxAt(key ? r.left + 60 : e.clientX, key ? r.top + 20 : e.clientY, parts);
+}
+let ctxSpot = [0, 0];
+function ctxAt(x, y, parts) {
+  const box = $("ctx");
+  ctxSpot = [x, y];
+  box.replaceChildren(...parts);
+  box.hidden = false;
+  box.style.left = clamp(x, 8, innerWidth - box.offsetWidth - 8) + "px";
+  box.style.top = clamp(y, 8, Math.max(8, innerHeight - box.offsetHeight - 8)) + "px";
+  const first = box.querySelector("button:enabled");
+  if (first) first.focus({ focusVisible: false });
+}
+// Rechtsklick auf eine freie Stelle
+function openFreeCtx(e) {
+  if (!state || !state.accounts.length || e.target.closest(".acc, .folder, input, select, #ctx")) return;
+  const open = state.folders.some(f => !f.closed);
+  showCtx(e, [ctxItem("folder", T("Neuer Ordner"), () => send("newFolder", { ids: [] })), ctxItem("plus", T("Account hinzufügen"), () => send("add"), state.busy), ctxItem("check", T("Alle auswählen"), selectAll),
+    state.folders.length ? ctxItem(open ? "fold" : "unfold", open ? T("Alle Ordner zuklappen") : T("Alle Ordner aufklappen"), () => send("foldAll", { closed: open })) : null,
+    undoText ? ctxItem("undo", T("Rückgängig"), undo) : null].filter(Boolean));
+}
+function selectAll() { for (const a of visible()) selected.add(a.id); render(); }
+function openFolderCtx(e, id) {
+  const f = state.folders.find(x => x.id === id), list = members(f), on = list.filter(live), fresh = list.filter(resting);
+  showCtx(e, [h("div", { className: "menuhead", textContent: f.name }),
+    fresh.length ? ctxItem("play", T("{0} starten", plural(fresh.length)), () => startFolder(id), !canStart()) : null,
+    on.length ? ctxItem("stop", T("{0} beenden", plural(on.length)), () => send("stop", { ids: on.map(a => a.id) })) : null,
+    list.length ? ctxItem("check", T("Accounts auswählen"), () => { selected.clear(); for (const a of list) { selected.add(a.id); homes.set(a.id, id); } render(); }) : null,
+    h("hr", {}), ctxItem("edit", T("Bearbeiten"), () => openFolder(id)), ctxItem("keys", T("Umbenennen"), () => rename("F" + id)), ctxItem("trash", T("Ordner löschen, Accounts bleiben"), () => removeFolder(id)),
+    h("div", { className: "marks" }, ...markButtons(f.color, color => { closeCtx(); send("colorFolder", { folder: id, color }); }))].filter(Boolean));
+}
+// Liste mit Häkchen: in welchen Ordnern liegen diese Accounts?
+function openFolderList(ids) {
+  setTimeout(() => ctxAt(...ctxSpot, [h("div", { className: "menuhead", textContent: T("Ordner") }),
+    h("div", { className: "ctxlist" }, ...state.folders.map(f => { const all = ids.every(i => f.accounts.includes(i)); return ctxItem(all ? "check" : "", f.name, () => send("inFolder", { folder: f.id, ids, on: !all })); })),
+    h("hr", {}), ctxItem("plus", T("Neuer Ordner"), () => send("newFolder", { ids }))]));
+}
 // Auf einer Auswahl mit mehreren Accounts gilt das Menü für alle, sonst nur für die Zeile
-function openCtx(e, id) {
+function openCtx(e, id, home = "") {
   e.preventDefault();
   const a = state.accounts.find(x => x.id === id), many = selected.has(id) && selected.size > 1;
-  if (!many) pickOnly(id);
+  if (!many) pickOnly(id, home);
   const list = state.accounts.filter(x => many ? selected.has(x.id) : x === a), ids = list.map(x => x.id), on = list.filter(live), wait = list.filter(pending), fresh = list.filter(x => !live(x) && !pending(x)).map(x => x.id);
-  const item = (ic, text, fn, disabled) => { const b = h("button", { onclick: () => { closeCtx(); fn(); }, disabled: !!disabled }, icon(ic), text); b.setAttribute("role", "menuitem"); return b; };
+  const item = ctxItem;
   const parts = [h("div", { className: "menuhead", textContent: many ? plural(ids.length) : a.label })];
   if (fresh.length) parts.push(item("play", many ? T("{0} starten", plural(fresh.length)) : T("Starten"), () => startHere(fresh), !canStart()), item("home", T("Ins Hauptmenü starten"), () => startMenu(fresh), !canStart()));
   if (wait.length) parts.push(item("close", T("Start abbrechen"), () => send("cancel", { ids: wait.map(x => x.id) })));
@@ -177,24 +381,22 @@ function openCtx(e, id) {
     parts.push(item("expand", T("Fenster nach vorn holen"), () => send("focus", { id })));
     if (has("sound")) parts.push(item(a.muted ? "sound" : "mute", a.muted ? T("Ton einschalten") : T("Stummschalten"), () => send("mute", { id })));
     if (a.status === "kicked") parts.push(item("refresh", T("Neu verbinden"), () => send("reconnect", { id }), state.busy));
+    else if (a.open && a.onServer) parts.push(item("refresh", T("Server wechseln"), () => send("hop", { id }), state.busy));
+    if (state.settings.advanced && a.onServer) parts.push(item("server", T("Server-ID kopieren"), () => send("copyServer", { id })));
   }
   if (on.length) parts.push(item("stop", many ? T("{0} beenden", plural(on.length)) : T("Beenden"), () => send("stop", { ids: on.map(x => x.id) })));
   parts.push(h("hr", {}));
-  if (!many) parts.push(item("star", a.fav ? T("Kein Favorit mehr") : T("Als Favorit markieren"), () => send("favorite", { id })), item("copy", T("Username kopieren"), () => send("copyName", { id })),
-    item("edit", T("Bearbeiten"), () => openEdit(a)));
+  if (!many) parts.push(item("star", a.fav ? T("Kein Favorit mehr") : T("Als Favorit markieren"), () => send("favorite", { id })), item("copy", T("Username kopieren"), () => send("copyName", { id })));
+  parts.push(state.folders.length ? item("folder", T("Ordner"), () => openFolderList(ids)) : item("folder", T("In neuen Ordner legen"), () => send("newFolder", { ids })));
+  parts.push(item("edit", T("Bearbeiten"), () => many ? openEditMany(ids) : openEdit(a)));
   parts.push(h("div", { className: "marks" }, ...markButtons(list.every(x => x.color === a.color) ? a.color : null, color => { closeCtx(); send("color", { ids, color }); })));
-  const box = $("ctx"), key = !e.clientX && !e.clientY, r = e.currentTarget.getBoundingClientRect();
-  box.replaceChildren(...parts);
-  box.hidden = false;
-  box.style.left = clamp(key ? r.left + 60 : e.clientX, 8, innerWidth - box.offsetWidth - 8) + "px";
-  box.style.top = clamp(key ? r.top + 20 : e.clientY, 8, Math.max(8, innerHeight - box.offsetHeight - 8)) + "px";
-  const first = box.querySelector("button:enabled");
-  if (first) first.focus({ focusVisible: false });
+  showCtx(e, parts);
 }
 
-function pickOnly(id) {
+function pickOnly(id, home = "") {
   selected.clear();
   selected.add(id);
+  homes.set(id, home);
   render();
 }
 // Auswahlrechteck wie in Windows: mit gedrückter linker Maustaste aufziehen, auch von einer leeren Stelle aus.
@@ -219,7 +421,7 @@ function drawSweep() {
   const next = new Set(sweep.base);
   for (const row of list.querySelectorAll(".acc")) {
     const r = row.getBoundingClientRect();
-    if (top < bottom + .5 && r.top < bottom && r.bottom > top && r.left <= right && r.right >= left) next.add(+row.dataset.id);
+    if (top < bottom + .5 && r.top < bottom && r.bottom > top && r.left <= right && r.right >= left) { if (!next.has(+row.dataset.id)) homes.set(+row.dataset.id, row.dataset.home); next.add(+row.dataset.id); }
   }
   if (next.size === selected.size && [...next].every(id => selected.has(id))) return;
   selected.clear();
@@ -229,7 +431,7 @@ function drawSweep() {
 document.querySelector(".accounts").addEventListener("pointerdown", e => {
   const list = $("list"), area = list.getBoundingClientRect();
   sweep.on = sweep.done = false;
-  if (e.button || !state || !state.accounts.length || e.target.closest("button:not(.addrow), select, .search, .grip")) return;
+  if (e.button || !state || !state.accounts.length || e.target.closest("button:not(.addrow), select, .search, .grip, .rename")) return;
   if (e.target === list && e.offsetX >= list.clientWidth) return; // Scrollbalken
   Object.assign(sweep, { on: true, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, top: list.scrollTop,
     anchor: clamp(e.clientY, area.top, area.bottom) + list.scrollTop, base: e.ctrlKey || e.target.closest(".acc .check") ? new Set(selected) : new Set() });
@@ -255,17 +457,15 @@ document.addEventListener("pointermove", e => {
 document.addEventListener("pointerup", () => { if (sweep.on) endSweep(); });
 document.addEventListener("click", e => { if (sweep.done) { e.preventDefault(); e.stopPropagation(); } }, true);
 function renderChips() {
-  const groups = [...new Set(state.accounts.flatMap(a => a.groups))].sort((a, b) => a.localeCompare(b, "de"));
   const favs = state.accounts.filter(a => a.fav).length;
-  if (filter === "*" ? !favs : filter && !groups.includes(filter.slice(1))) filter = "";
+  if (!favs) filter = "";
   const chip = (key, text, n) => {
     const b = h("button", { className: "chip" + (filter === key ? " on" : ""), textContent: text + "  " + n, onclick: () => { filter = key; render(); } });
     b.setAttribute("aria-pressed", filter === key);
     b.dataset.key = "g" + key;
     return b;
   };
-  $("chips").replaceChildren(chip("", T("Alle"), state.accounts.length), ...(favs ? [chip("*", T("Favoriten"), favs)] : []),
-    ...groups.map(g => chip("#" + g, g, state.accounts.filter(a => a.groups.includes(g)).length)));
+  $("chips").replaceChildren(chip("", T("Alle"), state.accounts.length), ...(favs ? [chip("*", T("Favoriten"), favs)] : []));
 }
 
 // ---------- Startbildschirm ohne Accounts ----------
@@ -312,7 +512,8 @@ function render() {
   if (!state) return;
   const key = document.activeElement && document.activeElement.dataset.key, s = state.settings, m = state.multi;
   const ids = new Set(state.accounts.map(a => a.id));
-  for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id);
+  for (const k of rows.keys()) { const [home, id] = k.split(":"), f = state.folders.find(x => x.id === home); if (!ids.has(+id) || home && !(f && f.accounts.includes(+id))) rows.delete(k); }
+  for (const id of heads.keys()) if (!state.folders.some(f => f.id === id)) heads.delete(id);
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
   applyParts();
   renderChips();
@@ -325,11 +526,17 @@ function render() {
   }
   else if (!shown.length) list.replaceChildren(h("div", { className: "empty" }, T("Kein Account passt zu deiner Suche.")));
   else {
-    const els = shown.map(rowFor);
+    const els = filed() ? [...state.folders.flatMap(folderParts), ...sorted(state.accounts.filter(a => !foldersOf(a.id).length)).map(a => rowFor(a))] : shown.map(a => rowFor(a));
     if (!addRow) addRow = h("button", { className: "addrow", onclick: () => send("add") }, h("span", { className: "avatar" }, icon("plus")), T("Weiteren Account hinzufügen"));
     addRow.disabled = state.busy;
     if (!filter && !$("search").value.trim()) els.push(addRow);
-    if (els.length !== list.children.length || els.some((e, i) => e !== list.children[i])) list.replaceChildren(...els);
+    if (els.length !== list.children.length || els.some((e, i) => e !== list.children[i])) {
+      const typing = document.activeElement && document.activeElement.classList.contains("rename") ? document.activeElement : null, at = typing ? [typing.selectionStart, typing.selectionEnd] : null;
+      drawing = true;
+      list.replaceChildren(...els);
+      if (typing && typing.isConnected) { typing.focus(); typing.setSelectionRange(...at); }
+      drawing = false;
+    }
   }
 
   const chosen = state.accounts.filter(a => selected.has(a.id)), n = chosen.length, run = chosen.filter(live).length, wait = chosen.filter(pending), fresh = n - run - wait.length;
@@ -342,7 +549,7 @@ function render() {
   document.querySelector(".accounts").classList.toggle("none", !total);
   $("startGroup").hidden = !filter || !shown.length;
   $("startGroup").disabled = !canStart() || !shown.some(a => !live(a) && !pending(a));
-  $("startGroup").replaceChildren(icon("play"), filter === "*" ? T("Favoriten starten") : T("Gruppe starten"));
+  $("startGroup").replaceChildren(icon("play"), filter === "*" ? T("Favoriten starten") : "");
 
   // Abbrechen gibt es nur, wenn genau die ausgewählten Accounts gerade starten oder warten.
   const b = $("start"), stopping = !fresh && wait.length > 0;
@@ -353,6 +560,8 @@ function render() {
   b.disabled = stopping ? wait.every(a => a.status === "cancelling") : !canStart() || !fresh;
   $("startMenu").hidden = stopping;
   $("startMenu").disabled = !canStart() || !fresh;
+  $("startMore").hidden = !s.advanced || follow;
+  $("startMore").classList.toggle("on", !!(s.options.pick || s.options.stopAfter));
   $("stop").hidden = !run;
   $("stop").lastElementChild.textContent = run ? T("{0} beenden", plural(run)) : T("Beenden");
 
@@ -364,21 +573,21 @@ function render() {
   const starting = state.accounts.find(a => a.status === "starting"), own = state.accounts.filter(live).length;
   const next = state.next.map(id => state.accounts.find(a => a.id === id)).filter(Boolean).map(a => a.label);
   $("hint").textContent = starting ? T("{0} wird gestartet …", starting.label) + (next.length ? " " + T("Danach: {0}", next.slice(0, 2).join(", ") + (next.length > 2 ? " +" + (next.length - 2) : "")) : "") : state.busy ? T("Einen Moment …") : !total ? T("Füg deinen ersten Account hinzu.")
-    : s.multi && !m.active ? T("Multi-Roblox wartet, bis alle Roblox-Fenster geschlossen sind.") : !s.multi && own && total > 1 ? T("Multi-Roblox ist aus. Für einen zweiten Account muss Roblox einmal neu starten.") : fresh ? T("Bereit zum Starten.") : n ? T("Die ausgewählten Accounts laufen schon.") : T("Wähl Accounts aus oder drück bei einem auf Play.");
-  $("hint").classList.toggle("bad", !!notice);
+    : s.multi && !m.active ? T("Multi-Roblox wartet, bis alle Roblox-Fenster geschlossen sind.") : !s.multi && own && total > 1 ? T("Multi-Roblox ist aus. Für einen zweiten Account muss Roblox einmal neu starten.") : fresh ? readyText(chosen.filter(resting)) : n ? T("Die ausgewählten Accounts laufen schon.") : T("Wähl Accounts aus oder drück bei einem auf Play.");
+  $("hint").classList.toggle("bad", !!notice && noticeBad);
+  if (undoText) $("hint").textContent = undoText;
   if (notice) $("hint").textContent = notice;
+  $("undo").hidden = !undoText || !!notice;
   $("usage").textContent = m.running ? T("{0} Roblox-Fenster, {1} RAM", m.running, gb(m.ram)) : "";
   $("tileBox").hidden = !own || !has("layout");
   $("tileIcon").setAttribute("href", s.layout === "grid" ? "#i-grid" : "#i-l-" + s.layout);
 
   $("lockNow").hidden = !s.pin;
   $("openPlay").hidden = !has("playtime") || !total;
-  $("openMini").hidden = !has("mini") || !total;
   $("update").hidden = !state.update;
   const up = state.update || {};
-  $("update").textContent = up.phase === "loading" ? T("Update wird geladen …") : up.phase === "waiting" ? T("Update, sobald Roblox zu ist") : T("Version {0} verfügbar", up.version);
+  $("update").lastElementChild.textContent = up.phase === "loading" ? T("Update wird geladen …") : up.phase === "waiting" ? T("Update, sobald Roblox zu ist") : T("Version {0} verfügbar", up.version);
   $("update").disabled = !!up.phase;
-  renderMini();
   renderFavGames();
   renderFacts();
   renderSettings();
@@ -399,10 +608,26 @@ function openUpdate() {
     [u.can ? [T("Jetzt aktualisieren"), "primary", () => { if ($("askCheck").checked) set("autoUpdate", true); send("installUpdate"); }] : [T("Seite öffnen"), "primary", () => send("openUpdate")]],
     { kind: "update", cancel: T("Später"), check: u.can && !state.settings.autoUpdate, checkText: T("Künftig automatisch aktualisieren") });
 }
+// Sagt, wohin es geht, wenn nicht das rechts gewählte Spiel gilt
+function readyText(list) {
+  const goals = [...new Set(list.map(a => { const f = state.folders.find(x => x.id === homeOf(a.id)); return a.own ? a.ownName || String(a.own) : f ? folderGoal(f) : ""; }))], o = state.settings.options;
+  if (!follow && goals.length === 1 && goals[0]) return T("Startet in „{0}“.", goals[0]);
+  if (!follow && state.settings.advanced && o.pick) return T("Bereit zum Starten.") + " " + T("Server: {0}", PICKS[o.pick]);
+  return T("Bereit zum Starten.");
+}
+
+// Einmal nach dem Update. Neue Nutzer sehen das nicht.
+function showNews() {
+  if (!state.news || state.busy || document.querySelector("dialog[open]")) return;
+  state.news = false;
+  send("newsSeen");
+  ask(T("Neu in Version {0}", state.version), [T("Ordner: Rechtsklick auf eine freie Stelle in der Accountliste. Deine Gruppen sind jetzt Ordner."), T("Ein Ordner kann ein eigenes Spiel oder einen Privatserver haben und startet mit einem Klick."), T("Startoptionen, zum Beispiel möglichst leere Server: einschalten unter Einstellungen, Anpassen, Rechte Seite."), T("Die Mini-Ansicht gibt es nicht mehr.")].map(x => "•  " + x).join("\n\n"), [], { kind: "news", cancel: T("Alles klar") });
+}
+
 // Meldet sich pro Version einmal von selbst, danach bleibt der Knopf oben
 function offerUpdate() {
   const u = state.update;
-  if (u && !u.seen && !u.phase && !state.mini && !state.busy && !(state.settings.autoUpdate && u.can) && !document.querySelector("dialog[open]")) openUpdate();
+  if (u && !u.seen && !u.phase && !state.busy && !(state.settings.autoUpdate && u.can) && !document.querySelector("dialog[open]")) openUpdate();
 }
 
 // ---------- Anpassen: Widgets und Funktionen ----------
@@ -455,10 +680,16 @@ const HELP = {
     [T("Öffne ein Start-Profil und stell die Uhrzeit ein."), T("Wähl die Wochentage. Ohne Auswahl gilt der Plan jeden Tag."), T("„Beenden nach“ schließt die Fenster nach dieser Zeit.")],
     T("PC und App müssen dafür an sein. Der Infobereich unten rechts reicht.")],
   keys: ["keys", T("Tastenkürzel"), T("Damit geht es schneller. Ein Rechtsklick auf einen Account zeigt außerdem alles, was du mit ihm machen kannst."),
-    [T("Strg + A wählt alle sichtbaren Accounts aus."), T("Enter startet die ausgewählten Accounts."), T("Strg + F springt in die Suche."), T("Esc hebt die Auswahl auf.")],
+    [T("Strg + A wählt alle sichtbaren Accounts aus."), T("Enter startet die ausgewählten Accounts."), T("Strg + F springt in die Suche."), T("Esc hebt die Auswahl auf."), T("F2 benennt den ausgewählten Account um."), T("Strg + Z macht die letzte Änderung an Ordnern rückgängig.")],
     T("Ein Rechtsklick auf das Symbol unten rechts startet Profile, ohne die App zu öffnen.")],
-  account: ["edit", T("Gruppen und eigenes Spiel"), T("Beides stellst du über den Stift beim Account ein."),
-    [T("Gruppen sortieren deine Accounts, zum Beispiel Farm und Trading. Oben kannst du danach filtern und die ganze Gruppe starten."), T("Mit einem eigenen Spiel startet der Account immer dort, egal was rechts gewählt ist.")], ""],
+  folders: ["folder", T("Ordner"), T("Damit sortierst du deine Accounts und startest sie zusammen."),
+    [T("Rechtsklick auf eine freie Stelle in der Liste, dann „Neuer Ordner“."), T("Zieh Accounts am Griff links hinein. Mit gedrückter Strg-Taste liegt ein Account in mehreren Ordnern."), T("Der Stift am Ordner legt ein Spiel oder einen Privatserver fest. Ein Lieblingsspiel kannst du auch einfach auf den Ordner ziehen."), T("Play am Ordner startet alle, die noch nicht laufen.")],
+    T("Startest du nur einen Account, gilt zuerst sein eigenes Spiel, dann das vom Ordner und sonst das rechts gewählte.")],
+  account: ["edit", T("Eigenes Spiel"), T("Stellst du über den Stift beim Account ein."),
+    [T("Der Account startet dann immer dort, egal was rechts gewählt ist."), T("Startest du einen ganzen Ordner mit eigenem Spiel, gilt das Spiel vom Ordner.")], ""],
+  options: ["gear", T("Startoptionen"), T("Das kleine Zahnrad neben dem Startknopf. Es leuchtet, solange etwas eingestellt ist."),
+    [T("Einschalten unter Einstellungen, Anpassen, Rechte Seite."), T("Die Serverwahl gilt für öffentliche Server. Findet die App keinen passenden, entscheidet Roblox."), T("Mit „Beenden nach“ schließt die App die Fenster nach dieser Zeit.")],
+    T("Ordner haben ihre eigenen Startoptionen.")],
   join: ["users", T("Zum Server holen"), T("Bringt andere Accounts auf den Server, auf dem einer schon spielt."),
     [T("Multi-Roblox einschalten und den ersten Account starten."), T("Die anderen Accounts anhaken, aber noch nicht starten."), T("Beim laufenden Account auf das Symbol mit den zwei Personen klicken.")],
     T("Ist der Server voll, klappt es nicht. Ein Privatserver ist sicherer.")],
@@ -470,8 +701,7 @@ const HELP = {
   layout: ["grid", T("Fenster anordnen"), T("Verteilt alle laufenden Roblox-Fenster ordentlich auf dem Bildschirm."),
     [T("Der Knopf steht unten rechts, sobald ein Account läuft."), T("Der kleine Pfeil daneben zeigt andere Anordnungen und deinen zweiten Monitor.")],
     T("Roblox-Fenster haben eine Mindestgröße. Bei vielen Fenstern überlappen sie sich deshalb.")],
-  mini: ["mini", T("Mini-Ansicht"), T("Ein kleines Fenster, das immer vorne bleibt und nur laufende Accounts zeigt."),
-    [T("Öffnen mit dem Symbol oben rechts."), T("Ein Klick auf einen Account holt sein Fenster nach vorn.")], ""],
+
   backup: ["login", T("Sicherung und neuer PC"), T("Nimmt deine Einstellungen auf einen anderen PC mit."),
     [T("Hier auf „Speichern“ klicken und die Datei mitnehmen."), T("Auf dem neuen PC „Laden“ wählen."), T("Dort jeden Account einmal neu einloggen.")],
     T("Logins sind absichtlich nicht in der Datei. Deine Privatserver-Links schon, also schick sie nicht einfach weiter.")],
@@ -501,7 +731,7 @@ function openHelp(key, single = false) {
 for (const b of document.querySelectorAll("[data-help]")) {
   b.type = "button";
   b.className = "info";
-  b.textContent = "i";
+  b.replaceChildren(icon("info"));
   b.title = T("Was ist das?");
   b.setAttribute("aria-label", T("Hilfe: {0}", HELP[b.dataset.help][1]));
   b.onclick = e => { e.preventDefault(); e.stopPropagation(); openHelp(b.dataset.help, true); };
@@ -523,22 +753,6 @@ function finishBoot() {
   });
 }
 
-// ---------- Mini-Ansicht ----------
-function renderMini() {
-  document.body.classList.toggle("mini", state.mini);
-  if (!state.mini) { miniHeight = 0; return; }
-  const list = state.accounts.filter(live);
-  $("miniCount").textContent = state.multi.ram ? gb(state.multi.ram) + " RAM" : "";
-  $("miniList").replaceChildren(...(list.length ? list.map(a => h("div", { className: "acc live " + STATUS[a.status][0], onclick: () => send("focus", { id: a.id }), title: T("Klick holt das Roblox-Fenster nach vorn") },
-    h("div", { className: "avatar" }, a.avatar ? h("img", { src: a.avatar, alt: "" }) : a.label[0].toUpperCase()),
-    h("div", { className: "who" }, h("div", {}, h("b", { textContent: a.label })), h("div", { className: "stat" }, h("i", { className: "dot" }), statusText(a))),
-    has("sound") ? iconBtn(a.muted ? "mute" : "sound", a.muted ? T("Ton einschalten") : T("Stummschalten"), "small" + (a.muted ? " off" : ""), "nm" + a.id, () => send("mute", { id: a.id })) : null,
-    a.status === "kicked" ? iconBtn("refresh", T("Neu verbinden"), "small go", "nr" + a.id, () => send("reconnect", { id: a.id }), state.busy) : null,
-    iconBtn("stop", T("Beenden"), "small", "np" + a.id, () => send("stop", { ids: [a.id] }))))
-    : [h("p", { className: "muted small", textContent: T("Gerade läuft kein Account.") })]));
-  const height = 62 + Math.max(1, list.length) * 56;
-  if (height !== miniHeight) send("miniSize", { height: miniHeight = height });
-}
 
 // ---------- Fenster anordnen ----------
 function arrange(layout) {
@@ -571,6 +785,7 @@ function openPlay() {
   if (!$("playDialog").open) $("playDialog").showModal();
 }
 function renderPlay() {
+  if (!playtime) return; // die Zahlen sind noch unterwegs
   for (const b of document.querySelectorAll("[data-range]")) b.setAttribute("aria-checked", +b.dataset.range === playtime.range);
   const pick = $("playFilter").value, label = id => (state.accounts.find(a => a.id === id) || { label: "" }).label;
   $("playFilter").replaceChildren(h("option", { value: "", textContent: T("Alle Accounts") }), ...playtime.accounts.map(a => h("option", { value: a.id, textContent: label(a.id) })));
@@ -890,8 +1105,8 @@ function openPreset(p) {
   $("presetServer").value = p && presetServer(p) ? p.server : "";
   $("presetAt").value = p ? p.at : "";
   presetDays = new Set(p ? p.days : []);
-  const stop = p ? p.stopAfter : 0, times = [...new Set([0, 30, 60, 120, 180, 240, 360, 480, 720, stop])].sort((a, b) => a - b);
-  $("presetStop").replaceChildren(...times.map(t => h("option", { value: t, textContent: !t ? T("Nie") : t % 60 ? span(t) : T("{0} Std.", t / 60) })));
+  const stop = p ? p.stopAfter : 0, times = stopTimes(stop);
+  $("presetStop").replaceChildren(...times);
   $("presetStop").value = stop;
   $("removePreset").hidden = !p;
   renderPresetPicks();
@@ -974,10 +1189,12 @@ function showLock(on) {
   logEntries = [];
   logSig = serverSig = presetSig = favSig = "";
   playtime = null;
-  document.body.classList.remove("mini");
   rows.clear();
-  for (const id of ["list", "log", "serverList", "presetList", "toasts", "chips", "editTitle", "askTitle", "askText", "knownGroups", "played", "presetAccounts", "presetServer", "miniList", "playFilter", "playChart", "playTip", "playAccounts", "playGames"]) $(id).replaceChildren();
-  for (const id of ["nick", "note", "groups", "search", "presetName", "serverName", "person"]) $(id).value = "";
+  heads.clear();
+  homes.clear();
+  renaming = undoText = "";
+  for (const id of ["list", "log", "serverList", "presetList", "toasts", "chips", "editTitle", "askTitle", "askText", "editFolders", "played", "presetAccounts", "presetServer", "folderServer", "folderGame", "folderUse", "playFilter", "playChart", "playTip", "playAccounts", "playGames"]) $(id).replaceChildren();
+  for (const id of ["nick", "note", "own", "folderName", "folderPlace", "optionsJob", "search", "presetName", "serverName", "person"]) $(id).value = "";
   person = null;
   setFollow(false);
   $("lockPin").focus();
@@ -999,14 +1216,16 @@ function renderLog() {
   $("clearLog").hidden = !logEntries.length;
 }
 // Sind die Kästen aus, steht der Fehler kurz in der Fußzeile.
-let notice = "", noticeTimer = 0;
+let notice = "", noticeBad = false, noticeTimer = 0;
+function say(text, bad = false) { // kurz in der Fußzeile
+  notice = text;
+  noticeBad = bad;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice = ""; render(); }, 8000);
+  render();
+}
 function toast(text) {
-  if (state && !state.settings.notifyApp) {
-    notice = text;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => { notice = ""; render(); }, 8000);
-    return render();
-  }
+  if (state && !state.settings.notifyApp) return say(text, true);
   const t = h("div", { className: "toast" }, icon("warn"), h("span", { textContent: text }), iconBtn("close", T("Schließen"), "small", "", () => t.remove()));
   $("toasts").append(t);
   while ($("toasts").children.length > 3) $("toasts").firstChild.remove();
@@ -1041,40 +1260,84 @@ function askRemove(a) {
   ask(T("{0} entfernen?", a.label), T("Der gespeicherte Login wird gelöscht. Dein Roblox-Account selbst bleibt bestehen."),
     [[T("Entfernen"), "danger", () => send("remove", { id: a.id })]]);
 }
-const groupsIn = text => text.split(",").map(g => g.trim()).filter(Boolean);
-function renderKnownGroups() {
-  const cur = groupsIn($("groups").value);
-  $("knownGroups").replaceChildren(...[...new Set(state.accounts.flatMap(a => a.groups))].map(g => h("button", {
-    className: "chip" + (cur.includes(g) ? " on" : ""), textContent: g,
-    onclick: () => { $("groups").value = (cur.includes(g) ? cur.filter(x => x !== g) : [...cur, g]).join(", "); renderKnownGroups(); }
-  })));
+let editColor = "", editIds = [], editMoves = {}, ownTouched = false; // editMoves: Ordner -> soll drin sein oder nicht
+function renderEditFolders() {
+  $("editFolderBox").hidden = !state.folders.length;
+  $("editFolders").replaceChildren(...state.folders.map(f => {
+    const on = f.id in editMoves ? editMoves[f.id] : editIds.every(i => f.accounts.includes(i));
+    const b = h("button", { className: "chip" + (on ? " on" : ""), textContent: f.name, onclick: () => { editMoves[f.id] = !on; renderEditFolders(); } });
+    b.setAttribute("aria-pressed", on);
+    return b;
+  }));
 }
-let editColor = "";
+const same = (list, key) => list.every(x => x[key] === list[0][key]) ? list[0][key] : null;
+// Mehrere Accounts auf einmal. Was man nicht anfasst, bleibt bei jedem, wie es war.
+function openEditMany(ids) {
+  const list = state.accounts.filter(a => ids.includes(a.id));
+  editIds = ids;
+  editMoves = {};
+  ownTouched = false;
+  editColor = null;
+  $("edit").classList.add("many");
+  $("editTitle").textContent = T("{0} bearbeiten", plural(ids.length));
+  const colors = color => { editColor = color; $("editColors").replaceChildren(...markButtons(color, colors)); };
+  $("editColors").replaceChildren(...markButtons(same(list, "color"), colors));
+  const own = same(list, "own");
+  $("own").value = own || "";
+  $("ownName").textContent = own === null ? T("Gerade verschieden. Leer lassen ändert nichts.") : own ? list[0].ownName : "";
+  renderEditFolders();
+  $("edit").showModal();
+}
 function openEdit(row) {
   const a = state.accounts.find(x => x.id === row.id);
   editId = a.id;
+  editIds = [a.id];
+  editMoves = {};
+  $("edit").classList.remove("many");
   $("played").replaceChildren(...[[T("Heute gespielt"), a.today], [T("Diese Woche gespielt"), a.week], [T("Insgesamt gespielt"), a.total]].map(([t, min]) => h("div", {}, h("span", { textContent: t }), h("b", { textContent: span(min) }))));
   $("editTitle").textContent = a.label;
   $("nick").value = a.nick;
   $("note").value = a.note;
   const colors = color => { editColor = color; $("editColors").replaceChildren(...markButtons(color, colors)); };
   colors(a.color);
-  $("groups").value = a.groups.join(", ");
+
   $("own").value = a.own || "";
   $("ownName").textContent = a.ownName;
   $("hideName").checked = a.hideName;
   $("relogin").disabled = $("removeAccount").disabled = state.busy || live(a);
-  renderKnownGroups();
+  renderEditFolders();
   $("edit").showModal();
   $("nick").select();
 }
 function saveEdit() {
-  send("edit", { id: editId, nick: $("nick").value, note: $("note").value, color: editColor, hideName: $("hideName").checked, groups: groupsIn($("groups").value), own: $("own").value });
+  const moves = { add: Object.keys(editMoves).filter(k => editMoves[k]), remove: Object.keys(editMoves).filter(k => !editMoves[k]) };
+  if ($("edit").classList.contains("many")) send("editMany", { ids: editIds, color: editColor, own: ownTouched ? $("own").value : null, ...moves });
+  else send("edit", { id: editId, nick: $("nick").value, note: $("note").value, color: editColor, hideName: $("hideName").checked, own: $("own").value, ...moves });
   $("edit").close();
 }
 function saveServer() {
   send("renameServer", { id: serverId, name: $("serverName").value });
   $("server").close();
+}
+
+// ---------- Startoptionen ----------
+function openOptions() {
+  const o = state.settings.options;
+  $("optionsPick").replaceChildren(...Object.entries(PICKS).map(([k, t]) => h("option", { value: k, textContent: t })));
+  $("optionsPick").value = o.pick;
+  $("optionsJob").value = o.job;
+  $("optionsStop").replaceChildren(...stopTimes(o.stopAfter));
+  $("optionsStop").value = o.stopAfter;
+  $("optionsHint").textContent = "";
+  optionFields();
+  $("options").showModal();
+}
+function optionFields() { $("optionsJobBox").hidden = $("optionsPick").value !== "id"; }
+function saveOptions() {
+  const pick = $("optionsPick").value, job = $("optionsJob").value.trim();
+  if (pick === "id" && !/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.test(job)) { $("optionsHint").textContent = T("Das ist keine Server-ID. Kopieren kannst du sie per Rechtsklick auf einen laufenden Account."); return; }
+  send("options", { pick, job, stopAfter: +$("optionsStop").value });
+  $("options").close();
 }
 
 // ---------- Starten ----------
@@ -1087,15 +1350,17 @@ function checkRam(ids, freed, go) {
     [[T("Trotzdem starten"), "primary", () => { if ($("askCheck").checked) set("skipRam", true); go(); }]], { check: true, kind: "ram" });
 }
 // force: alle ins angegebene Spiel, auch wenn ein Account ein eigenes hat. cmd: eigener Befehl, der kein Spiel braucht
-function start(ids, server = "", place = $("place").value.trim(), force = false, preset = "", who = null, cmd = "") {
-  const s = state.settings, m = state.multi;
-  if (!who && !cmd && lacksGame(ids, server, place)) {
+function start(ids, server = "", place = $("place").value.trim(), force = false, preset = "", who = null, cmd = "", box = null) {
+  const s = state.settings, m = state.multi, from = server || force || preset || who || cmd ? [] : ids.map(id => box ? box.id : homeOf(id));
+  // Wer weder ein eigenes Spiel noch einen Ordner mit Spiel hat, braucht das rechts gewählte
+  const open = !who && !cmd && !server && ids.filter((id, i) => { const a = byId(id), f = state.folders.find(x => x.id === from[i]); return a && !a.own && !(f && (f.place || serverOf(f))); });
+  if (open && open.length && !place) {
     $("place").parentElement.classList.add("bad");
     $("place").focus();
     return;
   }
-  if (!who && !cmd && !server && place && searches(place) && state.accounts.some(a => ids.includes(a.id) && !a.own)) { openMenu(true); return toast(T("Wähl zuerst ein Spiel aus der Liste.")); }
-  const go = mode => checkRam(ids, mode === "close" || mode === "enableClose" || !s.multi && !mode, () => cmd ? send(cmd, { ids, mode }) : who ? send("follow", { ids, user: who.id, name: who.name, mode }) : send("start", { ids, place, server, force, mode, preset }));
+  if (open && open.length && searches(place)) { openMenu(true); return toast(T("Wähl zuerst ein Spiel aus der Liste.")); }
+  const go = mode => checkRam(ids, mode === "close" || mode === "enableClose" || !s.multi && !mode, () => cmd ? send(cmd, { ids, mode }) : who ? send("follow", { ids, user: who.id, name: who.name, mode }) : send("start", { ids, place, server, force, mode, preset, homes: from, whole: !!box }));
   if (!s.multi && ids.length > 1)
     return ask(T("Multi-Roblox ist aus"), T("Ohne Multi-Roblox kann nur ein Account gleichzeitig laufen.") +
       (m.running ? T(" Zum Einschalten wird auch das offene Roblox geschlossen.") : ""),
@@ -1168,8 +1433,21 @@ $("tile").onclick = () => send("tile", { layout: state.settings.layout, monitor:
 $("tileMore").onclick = openLayouts;
 for (const b of document.querySelectorAll("[data-layout]")) b.onclick = () => arrange(b.dataset.layout);
 $("pinGame").onclick = () => send("favoritePlace", { id: game.id, name: game.name });
-$("openMini").onclick = () => send("mini", { on: true });
-$("closeMini").onclick = () => send("mini", { on: false });
+$("startMore").onclick = openOptions;
+$("optionsPick").onchange = optionFields;
+$("saveOptions").onclick = saveOptions;
+$("resetOptions").onclick = () => { send("options", { pick: "", job: "", stopAfter: 0 }); $("options").close(); };
+$("undo").onclick = undo;
+$("saveFolder").onclick = saveFolder;
+$("folderServer").onchange = folderFields;
+$("folderPlace").oninput = () => $("folderGame").textContent = "";
+$("folderUse").onclick = () => { $("folderPlace").value = game.id; $("folderGame").textContent = game.name; $("folderUse").hidden = true; };
+for (const id of ["folderName", "folderPlace"]) $(id).onkeydown = e => { if (e.key === "Enter") saveFolder(); };
+$("removeFolder").onclick = () => { $("folder").close(); removeFolder(folderId); };
+document.querySelector(".accounts").addEventListener("contextmenu", openFreeCtx);
+// Loslassen auf einer freien Stelle nimmt den Account aus seinem Ordner
+$("list").ondragover = e => { if (dragId && dragFrom) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } };
+$("list").ondrop = e => { e.preventDefault(); if (dragId && dragFrom) drop(e, ""); };
 $("openPlay").onclick = openPlay;
 $("openHelp").onclick = () => openHelp("start");
 for (const b of document.querySelectorAll(".facts button")) b.onclick = openPlay;
@@ -1185,7 +1463,7 @@ window.addEventListener("resize", closeCtx);
 $("list").addEventListener("scroll", closeCtx);
 // Kürzel gelten nur in der Hauptansicht, nicht in Dialogen
 document.addEventListener("keydown", e => {
-  if (!state || state.mini) return;
+  if (!state) return;
   const key = e.key.toLowerCase(), ctrl = e.ctrlKey && !e.altKey && !e.shiftKey;
   if (!$("ctx").hidden) {
     const all = [...$("ctx").querySelectorAll("button:enabled")], step = { arrowdown: 1, arrowup: -1, tab: e.shiftKey ? -1 : 1 }[key];
@@ -1198,7 +1476,9 @@ document.addEventListener("keydown", e => {
   if (ctrl && key === "f") { e.preventDefault(); $("search").focus(); $("search").select(); return; }
   if (e.target === $("search") && key === "escape") { $("search").value = ""; $("search").blur(); return render(); }
   if (e.target.closest("input:not([type=checkbox]), select")) return;
-  if (ctrl && key === "a") { e.preventDefault(); for (const a of visible()) selected.add(a.id); render(); }
+  if (ctrl && key === "a") { e.preventDefault(); selectAll(); }
+  else if (ctrl && key === "z") { e.preventDefault(); undo(); }
+  else if (key === "f2" && selected.size === 1) { e.preventDefault(); const id = [...selected][0]; if (!rename((filed() ? homeOf(id) : "") + ":" + id)) openEdit(byId(id)); }
   else if (key === "escape" && selected.size) { selected.clear(); render(); }
   else if (key === "enter" && !e.repeat && !e.target.closest("button") && !$("start").disabled && $("start").dataset.mode === "start") $("start").click();
 });
@@ -1216,10 +1496,9 @@ for (const e of document.querySelectorAll("[data-theme-set]")) e.onclick = () =>
 $("delay").onchange = e => { const v = Math.min(120, Math.max(2, Math.round(+e.target.value) || 4)); e.target.value = v; set("delay", v); };
 $("closeAll").onclick = () => ask(T("Alle Roblox-Fenster schließen?"), T("Alle laufenden Spiele werden sofort beendet. Roblox Studio bleibt offen."),
   [[T("Alle schließen"), "danger", () => send("closeAll")]]);
-$("groups").oninput = renderKnownGroups;
-$("own").oninput = () => $("ownName").textContent = "";
+$("own").oninput = () => { ownTouched = true; $("ownName").textContent = ""; };
 $("saveEdit").onclick = saveEdit;
-for (const id of ["nick", "note", "groups", "own"]) $(id).onkeydown = e => { if (e.key === "Enter") saveEdit(); };
+for (const id of ["nick", "note", "own"]) $(id).onkeydown = e => { if (e.key === "Enter") saveEdit(); };
 $("removeAccount").onclick = () => { $("edit").close(); askRemove(state.accounts.find(a => a.id === editId)); };
 $("relogin").onclick = () => { $("edit").close(); send("relogin", { id: editId }); };
 function addServer() { const v = $("serverLink").value.trim(); if (v) { send("addServer", { link: v }); $("serverLink").value = ""; } }
@@ -1271,13 +1550,19 @@ chrome.webview.addEventListener("message", e => {
     else if (!greeted && m.settings.startupCheck && m.multi.running && !m.accounts.some(live)) askStartup();
     greeted = true;
     offerUpdate();
+    showNews();
   } else if (m.type === "updateChecked") {
     $("updateNote").textContent = m.result === "none" ? T("Du hast die neueste Version.") : m.result === "offline" ? T("GitHub ist gerade nicht erreichbar.") : "";
     if (m.result === "found" && state && state.update) { $("settings").close(); openUpdate(); }
   } else if (m.type === "fromTray") {
     const p = state && state.presets.find(x => x.id === m.id);
-    if (state && state.mini) send("mini", { on: false });
+
     if (p) startPreset(p); else if (state && state.round.ids.length) startRound();
+  } else if (m.type === "newFolder") {
+    if (state) { $("search").value = filter = ""; rename("F" + m.id); }
+  } else if (m.type === "undo") {
+    showUndo(m.what === "deleted" ? T("Ordner „{0}“ gelöscht.", m.name) : m.what === "moved" ? T("{0} nach „{1}“ verschoben.", plural(m.count), m.name)
+      : m.what === "copied" ? T("{0} auch in „{1}“ gelegt.", plural(m.count), m.name) : T("{0} aus dem Ordner genommen.", plural(m.count)));
   } else if (m.type === "game") {
     if (m.text === $("place").value.trim()) showGame(m);
   } else if (m.type === "person") {

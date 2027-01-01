@@ -2,6 +2,7 @@
 // Übersetzung: links Deutsch (so steht es im Code), rechts Englisch. {0}, {1} sind Platzhalter.
 // Fehlt ein Eintrag, erscheint der deutsche Text.
 const EN = {
+  "Menü": "Menu", "Öffnet Roblox im Hauptmenü, ohne ein Spiel zu starten": "Opens Roblox in the main menu without starting a game", "Ins Hauptmenü starten": "Start in main menu",
   // Neu in 1.14
   "Letzte Runde": "Last round", "Startet dieselben Accounts nochmal, steht über den Profilen.": "Starts the same accounts again, shown above the presets.", "Dieselben Accounts nochmal starten": "Start the same accounts again",
   "Keine Farbe": "No color", "Gelb": "Yellow", "Starten": "Start", "Fenster nach vorn holen": "Bring window to front", "Username kopieren": "Copy username", "Notiz": "Note", "Farbe": "Color", "z. B. Trading, nicht verkaufen": "e.g. trading, don't sell",
@@ -183,6 +184,7 @@ const EN = {
 
 // Meldungen aus C#. Gespeichert werden sie auf Deutsch, übersetzt wird erst beim Anzeigen.
 const LOG = {
+  "{name} im Hauptmenü gestartet.": "{name} started in the main menu.",
   "Auf Version {0} aktualisiert.": "Updated to version {0}.", "Das Update hat nicht geklappt: {0}": "The update didn't work: {0}", "Roblox im Hintergrund beendet.": "Closed Roblox in the background.",
   "Login-Check: Alle Accounts sind eingeloggt.": "Login check: all accounts are logged in.", "Login-Check, ohne Antwort von Roblox: {0}. Versuch es später nochmal.": "Login check, no answer from Roblox: {0}. Try again later.",
   "Login-Check, abgelaufene Logins: {0}. Klick beim Account auf den Stift und dann auf \"Neu einloggen\".": "Login check, expired logins: {0}. Click the account's pencil, then \"Log in again\".",

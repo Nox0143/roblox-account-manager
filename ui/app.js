@@ -171,7 +171,7 @@ function openCtx(e, id) {
   const list = state.accounts.filter(x => many ? selected.has(x.id) : x === a), ids = list.map(x => x.id), on = list.filter(live), wait = list.filter(pending), fresh = list.filter(x => !live(x) && !pending(x)).map(x => x.id);
   const item = (ic, text, fn, disabled) => { const b = h("button", { onclick: () => { closeCtx(); fn(); }, disabled: !!disabled }, icon(ic), text); b.setAttribute("role", "menuitem"); return b; };
   const parts = [h("div", { className: "menuhead", textContent: many ? plural(ids.length) : a.label })];
-  if (fresh.length) parts.push(item("play", many ? T("{0} starten", plural(fresh.length)) : T("Starten"), () => startHere(fresh), !canStart()));
+  if (fresh.length) parts.push(item("play", many ? T("{0} starten", plural(fresh.length)) : T("Starten"), () => startHere(fresh), !canStart()), item("home", T("Ins Hauptmenü starten"), () => startMenu(fresh), !canStart()));
   if (wait.length) parts.push(item("close", T("Start abbrechen"), () => send("cancel", { ids: wait.map(x => x.id) })));
   if (!many && on.length) {
     parts.push(item("expand", T("Fenster nach vorn holen"), () => send("focus", { id })));
@@ -351,6 +351,8 @@ function render() {
     : follow ? T("Mit {0} folgen", plural(fresh)) : run || wait.length ? T("Noch {0} starten", plural(fresh)) : T("{0} starten", plural(n)));
   b.className = "btn big" + (stopping ? "" : " primary");
   b.disabled = stopping ? wait.every(a => a.status === "cancelling") : !canStart() || !fresh;
+  $("startMenu").hidden = stopping;
+  $("startMenu").disabled = !canStart() || !fresh;
   $("stop").hidden = !run;
   $("stop").lastElementChild.textContent = run ? T("{0} beenden", plural(run)) : T("Beenden");
 
@@ -928,7 +930,12 @@ function startPreset(p) {
   if (!p.accounts.length || lacksGame(p.accounts, s, p.place)) { openPreset(p); savePreset(); return; }
   start(p.accounts, s ? s.id : "", p.place ? String(p.place) : "", !!p.place, p.id);
 }
-function startRound() { start(state.round.ids, "", "", false, "", null, true); }
+function startRound() { start(state.round.ids, "", "", false, "", null, "repeat"); }
+// Nur Roblox öffnen, ohne Spiel
+function startMenu(ids) {
+  ids = ids.filter(id => { const a = state.accounts.find(x => x.id === id); return a && !live(a) && !pending(a); });
+  if (ids.length) start(ids, "", "", false, "", null, "startMenu");
+}
 function joinTo(host) {
   const ids = state.accounts.filter(a => selected.has(a.id) && a.id !== host.id && !live(a) && !pending(a)).map(a => a.id);
   if (!ids.length) return toast(T("Hak zuerst die Accounts an, die zu {0} sollen. Sie dürfen noch nicht laufen.", host.label));
@@ -1079,16 +1086,16 @@ function checkRam(ids, freed, go) {
   ask(T("Der Arbeitsspeicher wird knapp"), T("Frei sind gerade {0}, für {1} braucht Roblox ungefähr {2}. Dein PC kann dabei langsam werden.", gb(free), plural(n), gb(n * each)),
     [[T("Trotzdem starten"), "primary", () => { if ($("askCheck").checked) set("skipRam", true); go(); }]], { check: true, kind: "ram" });
 }
-// force: alle ins angegebene Spiel, auch wenn ein Account ein eigenes hat
-function start(ids, server = "", place = $("place").value.trim(), force = false, preset = "", who = null, round = false) {
+// force: alle ins angegebene Spiel, auch wenn ein Account ein eigenes hat. cmd: eigener Befehl, der kein Spiel braucht
+function start(ids, server = "", place = $("place").value.trim(), force = false, preset = "", who = null, cmd = "") {
   const s = state.settings, m = state.multi;
-  if (!who && !round && lacksGame(ids, server, place)) {
+  if (!who && !cmd && lacksGame(ids, server, place)) {
     $("place").parentElement.classList.add("bad");
     $("place").focus();
     return;
   }
-  if (!who && !round && !server && place && searches(place) && state.accounts.some(a => ids.includes(a.id) && !a.own)) { openMenu(true); return toast(T("Wähl zuerst ein Spiel aus der Liste.")); }
-  const go = mode => checkRam(ids, mode === "close" || mode === "enableClose" || !s.multi && !mode, () => round ? send("repeat", { mode }) : who ? send("follow", { ids, user: who.id, name: who.name, mode }) : send("start", { ids, place, server, force, mode, preset }));
+  if (!who && !cmd && !server && place && searches(place) && state.accounts.some(a => ids.includes(a.id) && !a.own)) { openMenu(true); return toast(T("Wähl zuerst ein Spiel aus der Liste.")); }
+  const go = mode => checkRam(ids, mode === "close" || mode === "enableClose" || !s.multi && !mode, () => cmd ? send(cmd, { ids, mode }) : who ? send("follow", { ids, user: who.id, name: who.name, mode }) : send("start", { ids, place, server, force, mode, preset }));
   if (!s.multi && ids.length > 1)
     return ask(T("Multi-Roblox ist aus"), T("Ohne Multi-Roblox kann nur ein Account gleichzeitig laufen.") +
       (m.running ? T(" Zum Einschalten wird auch das offene Roblox geschlossen.") : ""),
@@ -1155,6 +1162,7 @@ $("place").onkeydown = e => { if (e.key === "Enter" && !$("menu").hidden && sear
 $("openMenu").onclick = () => openMenu($("menu").hidden);
 $("clearPlace").onclick = () => { setPlace(""); $("place").focus(); };
 $("start").onclick = () => $("start").dataset.mode === "cancel" ? send("cancel", { ids: state.accounts.filter(a => selected.has(a.id) && pending(a)).map(a => a.id) }) : startHere(visible().concat(state.accounts.filter(a => !visible().includes(a))).filter(a => selected.has(a.id)).map(a => a.id));
+$("startMenu").onclick = () => startMenu(visible().concat(state.accounts).filter((a, i, all) => selected.has(a.id) && all.indexOf(a) === i).map(a => a.id));
 $("stop").onclick = () => send("stop", { ids: [...selected] });
 $("tile").onclick = () => send("tile", { layout: state.settings.layout, monitor: state.settings.monitor });
 $("tileMore").onclick = openLayouts;

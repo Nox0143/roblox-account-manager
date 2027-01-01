@@ -15,7 +15,7 @@ namespace RobloxManager
 {
     /// "Roblox Account Manager.exe" --selftest ORDNER TEIL   (Teile: core, online, accounts, extras, design, custom, run, kick, plan)
     /// Ergebnis steht in result.txt. Statt Roblox startet "run" ein Schein-Programm, echtes Roblox bleibt unberuehrt.
-    static class SelfTest
+    static partial class SelfTest
     {
         static readonly List<string> lines = new List<string>();
         static bool failed;
@@ -37,7 +37,7 @@ namespace RobloxManager
             if (part == "core") Check("Standardsprache ist Englisch", new Settings().Language == "en");
             Settings.DefaultLanguage = "de"; // die Tests lesen deutsche Texte
             Dictionary<string, Func<Task>> parts = new Dictionary<string, Func<Task>>
-                { { "core", Core }, { "online", Online }, { "accounts", Accounts }, { "extras", Extras }, { "design", Design }, { "run", Launching }, { "kick", Kicking }, { "tray", Tray }, { "queue", Queueing }, { "custom", Custom }, { "plan", Planning }, { "news", News }, { "quit", Quitting }, { "menu", Menu } };
+                { { "core", Core }, { "online", Online }, { "accounts", Accounts }, { "extras", Extras }, { "design", Design }, { "run", Launching }, { "kick", Kicking }, { "tray", Tray }, { "queue", Queueing }, { "custom", Custom }, { "plan", Planning }, { "folders", Folders }, { "news", News }, { "quit", Quitting }, { "menu", Menu } };
             using (Form host = new Form { ShowInTaskbar = false, Opacity = 0 })
             {
                 host.Shown += async (s, e) =>
@@ -138,8 +138,7 @@ namespace RobloxManager
                 st.Data.Accounts.Add(new Account { UserId = ids[i], Name = names[i], Profile = Store.NewProfileName(), LastStarted = i == 5 ? 0 : Store.NowMs() - i * i * 7200000L });
             st.Data.Accounts[1].Nick = "Main";
             st.Data.Accounts[1].Favorite = true;
-            st.Data.Accounts[0].Groups.Add("Farm");
-            st.Data.Accounts[2].Groups.AddRange(new[] { "Farm", "Trading" });
+            st.Data.Settings.NewsSeen = Application.ProductVersion;
             st.Data.Accounts[2].OwnPlace = 920587237;
             st.Data.Accounts[2].OwnPlaceName = "Adopt Me!";
             st.RememberPlace(1818, "Crossroads");
@@ -204,7 +203,8 @@ namespace RobloxManager
             Check("Verlauf speichern aus: Datei weg", !File.Exists(Path.Combine(sd, "log.json")));
             File.WriteAllText(Path.Combine(sd, "accounts.json"), "{\"Accounts\":[{\"UserId\":7,\"Name\":\"Alt\",\"Profile\":\"aaaaaaaaaaaa\"}],\"Places\":[],\"DelaySeconds\":5,\"MultiRoblox\":false}");
             again = new Store(sd);
-            Check("Daten der alten Version bleiben lesbar", again.Data.Accounts[0].Name == "Alt" && again.Data.Accounts[0].Groups.Count == 0 && again.Data.Settings.Accent != null);
+            Check("Daten der alten Version bleiben lesbar", again.Data.Accounts[0].Name == "Alt" && again.Data.Folders.Count == 0 && again.Data.Settings.Accent != null);
+            CoreNew();
             bool rejected = false;
             try { st.ProfilePath("..\\.."); } catch (ArgumentException) { rejected = true; }
             Check("Profilpfad kann nicht ausbrechen", rejected);
@@ -408,17 +408,19 @@ namespace RobloxManager
                 Check("Ziehen: Reihenfolge gespeichert", await Until(f, "state.accounts[0].id===13") && new Store(Path.Combine(dir, "data")).Data.Accounts[0].UserId == 13);
                 await Js(f, "$('sort').value='name';$('sort').onchange({target:$('sort')})");
                 Check("Sortieren nach Name", await Until(f, "state.settings.sort==='name'&&[...document.querySelectorAll('.who b')].slice(0,3).map(b=>b.textContent).join()==='Main,<b>Test</b>,Dreizehn'"));
-                await Js(f, "[...document.querySelectorAll('#chips .chip')].find(c=>c.textContent.startsWith('Farm')).click()");
-                Check("Gruppe filtert", await Js(f, "document.querySelectorAll('.acc').length===2&&!$('startGroup').hidden") == "true");
-                await Shot(f, "2-gruppe");
+                await Js(f, "send('favorite',{id:1})");
+                await Until(f, "state.accounts.filter(a=>a.fav).length===2");
+                await Js(f, "[...document.querySelectorAll('#chips .chip')].find(c=>c.textContent.startsWith('Favoriten')).click()");
+                Check("Favoriten filtern", await Js(f, "document.querySelectorAll('.acc').length===2&&document.querySelectorAll('#chips .chip').length===2&&!$('startGroup').hidden") == "true");
+                await Shot(f, "2-favoriten");
                 await Js(f, "$('startGroup').click()");
                 Check("Mehrere ohne Multi: fragt nach", await Js(f, "$('ask').open&&$('askTitle').textContent==='Multi-Roblox ist aus'") == "true");
-                await Js(f, "$('ask').close();filter='';render()");
+                await Js(f, "$('ask').close();filter='';render();send('favorite',{id:1})");
 
-                await Js(f, "openEdit(state.accounts.find(a=>a.id===261));$('nick').value='Farmer';$('groups').value='Farm, Farm, Alt';$('own').value='1818'");
+                await Js(f, "openEdit(state.accounts.find(a=>a.id===261));$('nick').value='Farmer';$('own').value='1818'");
                 await Shot(f, "3-bearbeiten");
                 await Js(f, "$('hideName').checked=true;$('saveEdit').click()");
-                Check("Bearbeiten speichert alles", await Until(f, "(a=>a.label==='Farmer'&&a.sub===''&&a.groups.join()==='Farm,Alt'&&a.own===1818&&a.ownName)(state.accounts.find(a=>a.id===261))", 8));
+                Check("Bearbeiten speichert alles", await Until(f, "(a=>a.label==='Farmer'&&a.sub===''&&a.own===1818&&a.ownName)(state.accounts.find(a=>a.id===261))", 8));
                 await Js(f, "set('hideNames',true);set('showAvatars',false)");
                 Check("Usernames ausgeblendet", await Until(f, "state.settings.hideNames&&!state.settings.showAvatars&&!document.querySelector('.avatar img')&&!document.body.innerText.includes('Shedletsky')&&!document.body.innerText.includes('Dreizehn')&&document.body.innerText.includes('Account 1')"));
                 Check("Ohne Profilbilder ruecken die Namen nach links", await Js(f, "[...document.querySelectorAll('.acc .avatar')].every(e=>!e.offsetWidth)&&document.querySelector('.who').getBoundingClientRect().left-document.querySelector('.acc .check').getBoundingClientRect().right<16") == "true");
@@ -580,8 +582,21 @@ namespace RobloxManager
             File.WriteAllText(tray, "2027-01-01T03:12:20.189Z,0.1 Start\n2027-01-01T03:14:43.020Z,143.0,47e54,6 [FLog::Output] ! Joining game '3f2504e0-4f89-11d3-9a0c-0305e82c3304' place 1818 at 10.0.0.1\n");
             File.WriteAllText(second, "2027-01-01T03:14:52.704Z,1.7,5c470,6 [FLog::Output] ! Joining game '3f2504e0-4f89-11d3-9a0c-0305e82c3305' place 1819 at 10.0.0.1\n");
             DateTime launched = new DateTime(2027, 1, 1, 3, 14, 37, DateTimeKind.Utc);
-            GameLog main = GameLog.FindJoin(logs, launched, new string[0]), other = GameLog.FindJoin(logs, launched.AddSeconds(9), new[] { tray });
-            Check("Protokoll: Spiel im Hintergrund-Prozess gefunden", main != null && main.FilePath == tray && other != null && other.FilePath == second && GameLog.FindJoin(logs, launched.AddMinutes(1), new string[0]) == null);
+            LogScan scan = new LogScan(logs);
+            GameLog main = scan.FindJoin(launched, new string[0]), other = scan.FindJoin(launched.AddSeconds(9), new[] { tray });
+            Check("Protokoll: Spiel im Hintergrund-Prozess gefunden", main != null && main.FilePath == tray && other != null && other.FilePath == second && scan.FindJoin(launched.AddMinutes(1), new string[0]) == null);
+            File.AppendAllText(second, "2027-01-01T03:20:00.000Z,1.7,5c470,6 [FLog::Output] ! Joining game '3f2504e0-4f89-11d3-9a0c-0305e82c33");
+            bool half = scan.FindJoin(launched.AddMinutes(1), new string[0]) == null;
+            File.AppendAllText(second, "06' place 1820 at 10.0.0.1\n");
+            GameLog late = scan.FindJoin(launched.AddMinutes(1), new string[0]);
+            if (late != null) late.Update();
+            scan.Mark();
+            string fast = Path.Combine(logs, "0.751.0.1_20270101T040000Z_Player_AAAAA_last.log");
+            File.WriteAllText(fast, "2027-01-01T04:00:01.000Z,1,2,6 [FLog::Output] ! Joining game '3f2504e0-4f89-11d3-9a0c-0305e82c3307' place 1821 at 10.0.0.1\n");
+            scan.Mark(); // der naechste Account startet, bevor jemand die Datei gelesen hat
+            GameLog quick = scan.FindJoin(new DateTime(2027, 1, 1, 4, 0, 0, DateTimeKind.Utc), new string[0]);
+            Check("Protokoll: zwei schnelle Starts werden nicht verwechselt", quick != null && quick.FilePath == fast);
+            Check("Protokoll: neue Zeilen werden nachgelesen", half && late != null && late.PlaceId == 1820);
             Check("Protokoll: fremde Startzeit passt nicht", GameLog.Find(logs, start.AddMinutes(1), new string[0]) == null && GameLog.Find(logs, start, new[] { name }) == null);
         }
 
@@ -619,6 +634,10 @@ namespace RobloxManager
                     Check("Taskleisten-Menue: Logo in der Akzentfarbe (" + edge + ")", resource.EndsWith(",0") && edge.B > edge.G + 30 && edge.R > edge.G);
                 }
                 LogoSheet();
+                string crooked = await Js(f, "(()=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');document.body.append(s);const bad=[...document.querySelectorAll('symbol')].filter(y=>!['i-play','i-l-stack'].includes(y.id)).map(y=>{const g=document.createElementNS(s.namespaceURI,'g');g.append(...[...y.children].map(c=>c.cloneNode(true)));s.append(g);const b=g.getBBox();return [y.id,+(b.x+b.width/2-12).toFixed(2),+(b.y+b.height/2-12).toFixed(2)]}).filter(x=>Math.max(Math.abs(x[1]),Math.abs(x[2]))>.45);s.remove();return bad.map(x=>x.join(' ')).join(', ')})()");
+                Check("Alle Symbole sitzen mittig " + crooked, crooked == "\"\"");
+                await Js(f, "const gearBox=e=>{const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]};window.mid=q=>{const e=document.querySelector(q),a=gearBox(e),b=gearBox(e.querySelector('svg'));return Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]))}");
+                Check("Symbole sitzen mittig im Knopf", await Js(f, "mid('#openSettings')<.6&&mid('#openHelp')<.6&&mid('#p-design')!==null") == "true" || await Js(f, "mid('#openSettings')<.6&&mid('#openHelp')<.6") == "true");
                 await Shot(f, "2-farben");
                 await Js(f, "$('settings').close()");
                 await Shot(f, "3-lila");
@@ -652,6 +671,7 @@ namespace RobloxManager
             {
                 await f.Ready;
                 await Shot(f, "6-leer");
+                Check("Neue Nutzer bekommen kein 'Was ist neu'", await Js(f, "!$('ask').open&&!state.news") == "true");
                 Check("Startbildschirm zeigt den ersten Schritt", await Js(f, "!!$('firstAccount')&&!$('firstAccount').disabled&&$('list').scrollHeight<=$('list').clientHeight") == "true");
                 await Js(f, "set('theme','light');document.querySelector('.minis [title=Pink]').click()");
                 Check("Farbwahl im Startbildschirm", await Until(f, "state.settings.accent==='#db4593'&&document.querySelector('.minis .on').title==='Pink'"));
@@ -776,10 +796,10 @@ namespace RobloxManager
                 await Js(f, "document.querySelectorAll('#partTabs [role=tab]')[1].click()");
                 await Shot(f, "9-anpassen-rechts");
 
-                await Js(f, "for(const k of ['facts','hero','favgames','presets','log','tags','footer','search','mini'])document.querySelector('[data-part='+k+']').click()");
+                await Js(f, "for(const k of ['facts','hero','favgames','presets','log','tags','footer','search'])document.querySelector('[data-part='+k+']').click()");
                 await Task.Delay(400);
                 await Js(f, "set('hidden',['facts','hero','favgames','presets','log','tags','footer','search','mini','boese'])");
-                Check("Widgets ausgeblendet, Unbekanntes verworfen", await Until(f, "state.settings.hidden.length===9&&!document.querySelector('.facts').offsetHeight&&!document.querySelector('footer').offsetHeight&&$('favGames').hidden&&$('openMini').hidden&&$('tabPresets').hidden&&$('tabServers').getAttribute('aria-selected')==='true'&&!$('servers').hidden&&!!document.querySelector('.addrow')"));
+                Check("Widgets ausgeblendet, Unbekanntes verworfen", await Until(f, "state.settings.hidden.length===8&&!document.querySelector('.facts').offsetHeight&&!document.querySelector('footer').offsetHeight&&$('favGames').hidden&&$('tabPresets').hidden&&$('tabServers').getAttribute('aria-selected')==='true'&&!$('servers').hidden&&!!document.querySelector('.addrow')"));
                 await Js(f, "$('settings').close();setPlace('jailbreak')");
                 Check("Suche aus: nur noch Place-ID und Link", await Until(f, "$('gameHint').textContent.includes('keine Place-ID')"));
                 await Js(f, "setPlace(1818);set('compact',true)");
@@ -800,13 +820,18 @@ namespace RobloxManager
                 await Shot(f, "12-englisch-app");
                 await Js(f, "document.querySelector('[data-page=p-custom]').click()");
                 await Shot(f, "13-englisch-anpassen");
-                await Js(f, "$('settings').close();openPreset(state.presets[0]);$('preset').close();openEdit(state.accounts[0]);$('edit').close();openLayouts();$('layoutDialog').close();openPlay();setPlace('jailbreak');toggleMulti();$('ask').close();askStartup();$('ask').close();start([state.accounts[0].id],'','1818');$('ask').close();askRemove(state.accounts[0]);$('ask').close();openPin();$('pinDialog').close();setFollow(true);setPerson('a');setPerson('');setPerson('gibtesnicht_xyz_987');openHelp('servers')");
+                await Js(f, "$('settings').close();openPreset(state.presets[0]);$('preset').close();openEdit(state.accounts[0]);$('edit').close();openLayouts();$('layoutDialog').close();openPlay();setPlace('jailbreak');toggleMulti();$('ask').close();askStartup();$('ask').close();start([state.accounts[0].id],'','1818');$('ask').close();askRemove(state.accounts[0]);$('ask').close();openPin();$('pinDialog').close();openOptions();$('optionsPick').value='id';saveOptions();$('options').close();for(const k of Object.keys(HELP)){openHelp(k);$('helpDialog').close()}state.news=true;showNews();$('ask').close();openEditMany([1,156]);$('edit').close();send('newFolder',{ids:[1,156]});setFollow(true);setPerson('a');setPerson('');setPerson('gibtesnicht_xyz_987');openHelp('servers')");
                 await Shot(f, "13b-englisch-hilfe");
                 await Js(f, "$('helpDialog').close()");
                 await Until(f, "person", 8);
                 await Js(f, "setFollow(false)");
                 await Until(f, "hits&&hits.items.length&&playtime", 10);
-                await Js(f, "playtime.range=12;renderPlay();playAsTable=true;renderPlay();playtime.range=7;playAsTable=false;renderPlay();$('playDialog').close();const fakeUp=can=>{state.update={version:'9',notes:'',can};openUpdate();$('ask').close();for(const p of ['loading','waiting','']){state.update.phase=p;render()}};fakeUp(true);fakeUp(false);state.update=null;document.querySelector('.acc').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:200,clientY:200}));closeCtx();openHelp('keys');$('helpDialog').close();state.round={ids:[1],places:['x']};state.multi.idle=1;state.checking='1/2';renderPresets();renderSettings();state.settings.skipRam=false;state.free=1;checkRam([1],false,()=>{});$('ask').close()");
+                await Until(f, "state.folders.length===1&&document.querySelector('.rename')");
+                await Js(f, "document.activeElement.blur();openFolder(state.folders[0].id);$('folder').close();openFreeCtx({target:$('list'),clientX:300,clientY:300,preventDefault(){}});closeCtx();openFolderCtx({clientX:300,clientY:300,preventDefault(){}},state.folders[0].id);closeCtx();openFolderList([1]);for(const w of ['deleted','moved','copied','out'])window.chrome.webview.dispatchEvent(Object.assign(new Event('message'),{data:{type:'undo',what:w,count:2,name:'x'}}));showUndo('')");
+                await Task.Delay(300);
+                await Js(f, "closeCtx();startFolder(state.folders[0].id);$('ask').close();send('removeFolder',{folder:state.folders[0].id})");
+                await Until(f, "!state.folders.length");
+                await Js(f, "showUndo('');playtime.range=12;renderPlay();playAsTable=true;renderPlay();playtime.range=7;playAsTable=false;renderPlay();$('playDialog').close();const fakeUp=can=>{state.update={version:'9',notes:'',can};openUpdate();$('ask').close();for(const p of ['loading','waiting','']){state.update.phase=p;render()}};fakeUp(true);fakeUp(false);state.update=null;document.querySelector('.acc').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:200,clientY:200}));closeCtx();openHelp('keys');$('helpDialog').close();state.round={ids:[1],places:['x']};state.multi.idle=1;state.checking='1/2';renderPresets();renderSettings();state.settings.skipRam=false;state.free=1;checkRam([1],false,()=>{});$('ask').close()");
                 await Js(f, "$('playDialog').close();openMenu(false);setPlace(1818)");
                 await Until(f, "game&&game.result==='ok'", 8);
                 string missing = await Js(f, "[...untranslated].join(' | ')");
@@ -817,12 +842,7 @@ namespace RobloxManager
                 await Js(f, "set('language','de')");
                 Check("Und zurueck auf Deutsch", await Until(f, "!ENGLISH&&state&&state.settings.language==='de'", 8) && !L.English);
 
-                Size big = f.ClientSize;
-                await Js(f, "$('openMini').click()");
-                Check("Mini-Ansicht: klein und immer vorne", await Until(f, "document.body.classList.contains('mini')&&innerWidth<=330&&innerHeight<=200") && f.TopMost);
-                await Shot(f, "15-mini-leer");
-                await Js(f, "$('closeMini').click()");
-                Check("Zurueck zur grossen Ansicht", await Until(f, "!document.body.classList.contains('mini')&&innerWidth>900") && !f.TopMost && f.ClientSize == big);
+
                 f.Close();
             }
         }
@@ -851,16 +871,20 @@ namespace RobloxManager
                 Check("Sparmodus aus: alles wieder normal", saving == 0);
                 await Js(f, "$('settings').close()");
                 await Shot(f, "1-laufen");
-                await Js(f, "$('openMini').click()");
-                Check("Mini-Ansicht zeigt laufende Accounts", await Until(f, "document.body.classList.contains('mini')&&document.querySelectorAll('#miniList .acc').length===3&&$('miniList').scrollHeight<=$('miniList').clientHeight"));
-                await Shot(f, "2-mini");
-                await Js(f, "document.querySelector('[data-key=np1]').click()");
-                Check("Beenden aus der Mini-Ansicht", await Until(f, "document.querySelectorAll('#miniList .acc').length===2", 8));
-                await Js(f, "$('closeMini').click()");
                 f.stops["plan"] = DateTime.Now;
                 Check("Zeitplan beendet das Profil", await Until(f, "state.multi.running===0&&$('log').textContent.includes('nach Plan beendet')&&state.accounts.every(a=>a.status==='')", 10));
                 await Task.Delay(2500);
                 Check("Und startet es nicht nochmal", await Js(f, "state.multi.running===0&&!state.busy") == "true" && asked.Count == 3);
+
+                // Ohne Multi-Roblox darf ein Plan kein offenes Spiel schliessen
+                await Js(f, "set('multi',false)");
+                await Until(f, "!state.settings.multi");
+                await Js(f, "send('start',{ids:[13],place:'1818',server:'',force:true,mode:''})");
+                await Until(f, "state.accounts.find(a=>a.id===13).status==='running'&&!state.busy", 15);
+                st.Data.Presets.Add(new Preset { Id = "plan2", Name = "Zweiter", PlaceId = 1818, StartAt = DateTime.Now.ToString("HH:mm"), Accounts = { 1 } });
+                Check("Plan ohne Multi laesst das offene Spiel in Ruhe", await Until(f, "$('log').textContent.includes('\"Zweiter\" ist nicht gestartet')", 10) && await Js(f, "state.accounts.find(a=>a.id===13).status==='running'&&state.multi.running===1") == "true" && asked.Count == 4);
+                await Js(f, "send('stop',{ids:[13]})");
+                await Until(f, "state.multi.running===0", 8);
             });
         }
 
@@ -882,6 +906,7 @@ namespace RobloxManager
             string version = Application.ProductVersion, exe = Path.Combine(dir, "App.exe"), started = null, copied = "";
             File.WriteAllText(exe, "alt");
             Store st = Sample();
+            st.Data.Settings.NewsSeen = "1.0";
             DateTime now = DateTime.Now;
             for (int i = 200; i >= 0; i--) st.Data.Accounts[i % 3].AddPlayed(now.AddDays(-i), 1800 + i * 37 % 5400, i % 2 == 0 ? 1818 : 920587237);
             FakeRelease(version, true);
@@ -896,6 +921,11 @@ namespace RobloxManager
                 await Shot(f, "1-update");
                 await Js(f, "$('ask').close()");
                 Check("Aber nur einmal pro Version", await Until(f, "state.update.seen&&!$('ask').open&&!$('update').hidden") && st.Data.Settings.UpdateSeen == version);
+                Check("Nach 'Spaeter' bleibt ein Knopf direkt links neben Multi-Roblox", await Js(f, "$('update').nextElementSibling===$('pill')&&$('pill').getBoundingClientRect().left-$('update').getBoundingClientRect().right<14&&$('update').offsetWidth>120&&$('update').textContent.includes('" + version + "')") == "true");
+                await Shot(f, "1-update-knopf");
+                await Js(f, "$('update').click()");
+                Check("Er oeffnet dieselbe Meldung nochmal", await Js(f, "$('ask').open&&$('ask').dataset.kind==='update'&&$('askActions').lastElementChild.textContent==='Jetzt aktualisieren'") == "true");
+                await Js(f, "$('ask').close()");
                 await Js(f, "$('openSettings').click();document.querySelector('[data-page=p-app]').click()");
                 await Shot(f, "2-einstellungen-app");
                 await Js(f, "$('checkUpdate').click()");
@@ -1342,7 +1372,7 @@ namespace RobloxManager
                     await Shot(f, "5-zweiter");
                     await Js(f, "$('ask').close()");
                     args = normal;
-                    await Js(f, "document.querySelector('[data-key=r2]').click()");
+                    await Js(f, "document.querySelector('[data-key=\"r:2\"]').click()");
                     Check("Neu verbinden klappt", await Until(f, "state.accounts.find(a=>a.id===2).status==='running'&&!state.busy&&state.multi.running===1", 15) && string.Join(",", asked) == "2:1818,2:1818");
                     await Js(f, "send('stop',{ids:[2]})");
                     await Until(f, "state.multi.running===0", 8);

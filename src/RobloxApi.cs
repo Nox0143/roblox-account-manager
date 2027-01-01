@@ -16,6 +16,17 @@ namespace RobloxManager
         public long Playing;
     }
 
+    /// Ein oeffentlicher Server
+    public class OpenServer
+    {
+        public const int Page = 100;
+        public string id { get; set; }
+        public int maxPlayers { get; set; }
+        public int? playing { get; set; }
+        public int Players { get { return playing ?? 0; } }
+        public int Free { get { return maxPlayers - Players; } }
+    }
+
     public class FoundGame
     {
         public long id;
@@ -66,14 +77,44 @@ namespace RobloxManager
             }
         }
 
-        static async Task<T> Get<T>(string url) { return new JavaScriptSerializer().Deserialize<T>(await TextAsync(url)); }
+        static async Task<T> Get<T>(string url) where T : class { return Parse<T>(await TextAsync(url)); }
+
+        /// Im WLAN mit Anmeldeseite kommt statt der Daten irgendeine Webseite zurueck. Das ist dasselbe wie keine Antwort.
+        static T Parse<T>(string reply) where T : class
+        {
+            T r = null;
+            try { r = Json.Make().Deserialize<T>(reply); }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            catch (FormatException) { }
+            catch (OverflowException) { }
+            if (r == null) throw new WebException("Roblox antwortet nicht richtig.");
+            return r;
+        }
+
+        static async Task<List<T>> List<T>(string url)
+        {
+            List<T> data = (await Get<Reply<T>>(url)).data;
+            if (data == null) throw new WebException("Roblox antwortet nicht richtig.");
+            return data.Where(x => x != null).ToList();
+        }
+
+        /// Der Selbsttest ersetzt die Abfrage
+        public static Func<long, Task<List<OpenServer>>> Servers = ServersAsync;
+
+        /// Die leersten oeffentlichen Server eines Spiels, hoechstens 100. Wirft WebException, wenn Roblox nicht erreichbar ist.
+        static async Task<List<OpenServer>> ServersAsync(long placeId)
+        {
+            return (await List<OpenServer>("https://games.roblox.com/v1/games/" + placeId + "/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=" + OpenServer.Page))
+                .Where(s => { Guid id; return Guid.TryParse(s.id, out id) && s.maxPlayers > 0; }).ToList();
+        }
 
         /// Spiele nach Namen suchen. Wirft WebException, wenn Roblox nicht erreichbar ist.
         public static async Task<List<FoundGame>> SearchAsync(string text)
         {
             Found r = await Get<Found>("https://apis.roblox.com/search-api/omni-search?pageType=all&sessionId=" + Guid.NewGuid() + "&searchQuery=" + Uri.EscapeDataString(text));
-            List<FoundGame> games = (r.searchResults ?? new List<FoundGroup>()).Where(g => g.contentGroupType == "Game" && g.contents != null).SelectMany(g => g.contents)
-                .Where(g => (g.rootPlaceId ?? 0) > 0 && !(g.isSponsored ?? false)).GroupBy(g => g.rootPlaceId).Select(g => g.First()).Take(8)
+            List<FoundGame> games = (r.searchResults ?? new List<FoundGroup>()).Where(g => g != null && g.contentGroupType == "Game" && g.contents != null).SelectMany(g => g.contents)
+                .Where(g => g != null && (g.rootPlaceId ?? 0) > 0 && !(g.isSponsored ?? false)).GroupBy(g => g.rootPlaceId).Select(g => g.First()).Take(8)
                 .Select(g => new FoundGame { id = g.rootPlaceId.Value, name = g.name ?? "", playing = g.playerCount ?? 0, icon = "" }).ToList();
             Dictionary<long, string> icons = await GameIconsAsync(games.Select(g => g.id));
             foreach (FoundGame g in games) if (icons.ContainsKey(g.id)) g.icon = icons[g.id];
@@ -83,9 +124,8 @@ namespace RobloxManager
         /// Spieler zum genauen Username, null = gibt es nicht. Wirft WebException, wenn Roblox nicht erreichbar ist.
         public static async Task<FoundUser> UserAsync(string name)
         {
-            JavaScriptSerializer json = new JavaScriptSerializer();
-            string reply = await TextAsync("https://users.roblox.com/v1/usernames/users", json.Serialize(new { usernames = new[] { name }, excludeBannedUsers = true }));
-            User u = json.Deserialize<Reply<User>>(reply).data.FirstOrDefault();
+            string reply = await TextAsync("https://users.roblox.com/v1/usernames/users", Json.Make().Serialize(new { usernames = new[] { name }, excludeBannedUsers = true }));
+            User u = (Parse<Reply<User>>(reply).data ?? new List<User>()).FirstOrDefault(x => x != null);
             if (u == null) return null;
             FoundUser found = new FoundUser { Id = u.id, Name = u.name, Display = string.IsNullOrEmpty(u.displayName) ? u.name : u.displayName };
             Dictionary<long, string> pic = await AvatarsAsync(new[] { u.id });
@@ -107,14 +147,16 @@ namespace RobloxManager
         static async Task<Dictionary<long, string>> Images(string path, IEnumerable<long> ids)
         {
             Dictionary<long, string> result = new Dictionary<long, string>();
-            string list = string.Join(",", ids.Take(100));
-            if (list == "") return result;
-            try
+            List<long> all = ids.Distinct().ToList();
+            for (int n = 0; n < all.Count; n += 100) // mehr nimmt Roblox nicht auf einmal
             {
-                foreach (Image i in (await Get<Reply<Image>>(Thumbs + path + list)).data)
-                    if (!string.IsNullOrEmpty(i.imageUrl)) result[i.targetId] = i.imageUrl;
+                try
+                {
+                    foreach (Image i in await List<Image>(Thumbs + path + string.Join(",", all.Skip(n).Take(100))))
+                        if (!string.IsNullOrEmpty(i.imageUrl)) result[i.targetId] = i.imageUrl;
+                }
+                catch (WebException) { }
             }
-            catch (WebException) { }
             return result;
         }
 
@@ -123,11 +165,11 @@ namespace RobloxManager
         {
             long? universe = (await Get<Universe>("https://apis.roblox.com/universes/v1/places/" + placeId + "/universe")).universeId;
             if (universe == null) return null;
-            Task<Reply<Game>> game = Get<Reply<Game>>("https://games.roblox.com/v1/games?universeIds=" + universe);
+            Task<List<Game>> game = List<Game>("https://games.roblox.com/v1/games?universeIds=" + universe);
             Task<Dictionary<long, string>> icon = GameIconsAsync(new[] { placeId });
             Task<string> banner = Banner(universe.Value);
             await Task.WhenAll(game, icon, banner);
-            Game g = game.Result.data.FirstOrDefault();
+            Game g = game.Result.FirstOrDefault();
             if (g == null) return null;
             GameInfo info = new GameInfo { Name = g.name ?? "", Playing = g.playing ?? 0, Banner = banner.Result };
             if (icon.Result.ContainsKey(placeId)) info.Icon = icon.Result[placeId];
@@ -137,7 +179,7 @@ namespace RobloxManager
         /// Startplatz eines Spiels, 0 = nicht gefunden
         public static async Task<long> RootPlaceAsync(long universe)
         {
-            Game g = (await Get<Reply<Game>>("https://games.roblox.com/v1/games?universeIds=" + universe)).data.FirstOrDefault();
+            Game g = (await List<Game>("https://games.roblox.com/v1/games?universeIds=" + universe)).FirstOrDefault();
             return g == null ? 0 : g.rootPlaceId;
         }
 
@@ -145,9 +187,8 @@ namespace RobloxManager
         {
             try
             {
-                Reply<BannerItem> r = await Get<Reply<BannerItem>>(Thumbs +
-                    "games/multiget/thumbnails?countPerUniverse=1&defaults=true&size=768x432&format=Png&universeIds=" + universe);
-                return r.data.Where(x => x.thumbnails != null).SelectMany(x => x.thumbnails).Select(x => x.imageUrl).FirstOrDefault() ?? "";
+                List<BannerItem> r = await List<BannerItem>(Thumbs + "games/multiget/thumbnails?countPerUniverse=1&defaults=true&size=768x432&format=Png&universeIds=" + universe);
+                return r.Where(x => x.thumbnails != null).SelectMany(x => x.thumbnails).Where(x => x != null).Select(x => x.imageUrl).FirstOrDefault() ?? "";
             }
             catch (WebException) { return ""; }
         }

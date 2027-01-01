@@ -10,8 +10,30 @@ using System.Web.Script.Serialization;
 
 namespace RobloxManager
 {
+    /// Ohne die Grenze von 2 MB, die .NET sonst setzt
+    public static class Json
+    {
+        public static JavaScriptSerializer Make() { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }; }
+    }
+
+    public static class Short
+    {
+        /// Kuerzt Text, ohne ein Emoji zu zerschneiden
+        public static string Clip(string s, int max)
+        {
+            s = (s ?? "").Trim();
+            return s.Length <= max ? s : s.Substring(0, char.IsHighSurrogate(s[max - 1]) ? max - 1 : max);
+        }
+
+        // Feste Schreibweise: manche Laender zaehlen Jahre anders, daraus wuerden unbrauchbare Schluessel.
+        public static string Day(DateTime d) { return d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture); }
+        public static string Month(DateTime d) { return d.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture); }
+        public static string Time(DateTime d) { return d.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
+    }
+
     public class RunInfo
     {
+        public long StopAt { get; set; }     // soll dann beendet werden, UTC-Ticks, 0 = nie
         public int Pid { get; set; }
         public long Started { get; set; }    // Startzeit des Prozesses, UTC-Ticks: Windows vergibt Prozessnummern neu
         public long Launched { get; set; }   // wann die App gestartet hat, UTC-Ticks
@@ -28,6 +50,55 @@ namespace RobloxManager
         public long FollowId { get; set; }
         public string FollowName { get; set; }
         public bool Menu { get; set; }
+        public string Pick { get; set; }      // Serverwahl, siehe StartOptions
+        public int StopAfter { get; set; }
+    }
+
+    /// Zusaetzliches beim Starten. Gilt fuer den grossen Knopf oder fuer einen Ordner.
+    public class StartOptions
+    {
+        public static readonly string[] Picks = { "", "empty", "together", "spread", "id" };
+        public string Pick { get; set; }      // leer = Roblox entscheidet
+        public string JobId { get; set; }     // nur bei "id": genau dieser Server
+        public int StopAfter { get; set; }    // Minuten, 0 = nie
+        public StartOptions() { Pick = JobId = ""; }
+
+        public void Repair()
+        {
+            Guid id;
+            JobId = Guid.TryParse(JobId, out id) ? id.ToString() : "";
+            if (!Picks.Contains(Pick) || Pick == "id" && JobId == "") Pick = "";
+            if (Pick != "id") JobId = "";
+            StopAfter = Math.Max(0, Math.Min(1440, StopAfter));
+        }
+    }
+
+    /// Ein Ordner in der Accountliste. Ein Account kann in mehreren liegen.
+    public class Folder
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string Color { get; set; }
+        public bool Closed { get; set; }
+        public List<long> Accounts { get; set; }  // in der Reihenfolge, wie sie im Ordner stehen
+        public long PlaceId { get; set; }         // 0 = nur zum Sortieren
+        public string PlaceName { get; set; }
+        public string ServerId { get; set; }      // Privatserver, leer = keiner
+        public StartOptions Options { get; set; }
+        public Folder() { Accounts = new List<long>(); Name = Color = PlaceName = ServerId = ""; Options = new StartOptions(); }
+
+        public void Repair(AppData data)
+        {
+            if (!Regex.IsMatch(Id ?? "", "^[0-9a-f]{12}$")) Id = Store.NewProfileName();
+            Name = Short.Clip(Name, 40);
+            Color = Account.Colors.Contains(Color) ? Color : "";
+            Accounts = (Accounts ?? new List<long>()).Where(i => data.Accounts.Any(a => a.UserId == i)).Distinct().ToList();
+            PlaceId = Math.Max(0, PlaceId);
+            PlaceName = Short.Clip(PlaceName, 100);
+            if (!data.Servers.Any(s => s.Id == ServerId)) ServerId = "";
+            (Options = Options ?? new StartOptions()).Repair();
+            if (Options.Pick == "id") Options = new StartOptions { StopAfter = Options.StopAfter };
+        }
     }
 
     public class Account
@@ -40,7 +111,7 @@ namespace RobloxManager
         public string Nick { get; set; }
         public bool HideName { get; set; }
         public bool Favorite { get; set; }
-        public List<string> Groups { get; set; }
+        public List<string> Groups { get; set; }  // gab es bis 1.15, daraus werden beim Laden Ordner
         public long OwnPlace { get; set; }        // 0 = das rechts gewaehlte Spiel
         public string OwnPlaceName { get; set; }
         public long LastStarted { get; set; }     // Unix-Zeit in ms, 0 = nie
@@ -59,7 +130,7 @@ namespace RobloxManager
 
         public void AddPlayed(DateTime day, double seconds, long placeId = 0)
         {
-            string key = day.ToString("yyyy-MM-dd");
+            string key = Short.Day(day);
             Add(PlayedDays, key, seconds);
             PlayedTotal += seconds;
             if (placeId != 0) AddGame(key, placeId.ToString(), seconds);
@@ -77,7 +148,9 @@ namespace RobloxManager
         /// Alte Tage werden zu Monaten zusammengefasst, nach gut einem Jahr fallen sie weg.
         void Compact(DateTime today)
         {
-            string day = today.AddDays(-32).ToString("yyyy-MM-dd"), month = today.AddMonths(-13).ToString("yyyy-MM");
+            string day = Short.Day(today.AddDays(-32)), month = Short.Month(today.AddMonths(-13)), late = Short.Day(today.AddDays(2));
+            foreach (string k in PlayedDays.Keys.Where(x => string.CompareOrdinal(x, late) > 0).ToList()) PlayedDays.Remove(k); // Datum falsch gestellt
+            foreach (string k in PlayedGames.Keys.Where(x => string.CompareOrdinal(x, late) > 0).ToList()) PlayedGames.Remove(k);
             foreach (string k in PlayedDays.Keys.Where(x => x.Length == 10 && string.CompareOrdinal(x, day) < 0).ToList())
             {
                 Add(PlayedDays, k.Substring(0, 7), PlayedDays[k]);
@@ -94,7 +167,7 @@ namespace RobloxManager
 
         public double PlayedSince(DateTime day)
         {
-            string from = day.ToString("yyyy-MM-dd");
+            string from = Short.Day(day);
             return PlayedDays.Where(x => string.CompareOrdinal(x.Key, from) >= 0).Sum(x => x.Value);
         }
     }
@@ -142,7 +215,7 @@ namespace RobloxManager
         public Preset() { Accounts = new List<long>(); Days = new List<int>(); ServerId = PlaceName = StartAt = LastAuto = ""; }
 
         public static bool IsTime(string s) { return Regex.IsMatch(s ?? "", "^([01][0-9]|2[0-3]):[0-5][0-9]$"); }
-        static string Key(DateTime d) { return d.ToString("yyyy-MM-dd"); }
+        static string Key(DateTime d) { return Short.Day(d); }
 
         /// Faellig bis zehn Minuten nach der eingestellten Zeit, einmal am Tag
         public bool Due(DateTime now)
@@ -196,6 +269,9 @@ namespace RobloxManager
         public bool SkipRamHint { get; set; }  // nicht mehr vor knappem Arbeitsspeicher warnen
         public bool StartMuted { get; set; }   // neue Fenster starten stumm
         public string PinHash { get; set; }    // leer = keine PIN
+        public bool Advanced { get; set; }     // Zahnrad neben dem Startknopf
+        public StartOptions Start { get; set; } // was dort eingestellt ist
+        public string NewsSeen { get; set; }   // zu dieser Version kam "Was ist neu" schon
 
         public bool SkipStartHint { get; set; } // vor dem ersten Start nicht mehr an Multi-Roblox erinnern
         public bool EcoMode { get; set; }      // Fenster im Hintergrund brauchen weniger Leistung
@@ -213,7 +289,7 @@ namespace RobloxManager
         public static readonly string[] Layouts = { "grid", "main", "stack" };
         public static readonly string[] Backgrounds = { "glow", "dots", "waves", "none", "image" };
         public static readonly string[] Parts = { "facts", "hero", "favgames", "presets", "servers", "log", "tags", "rowram", "rowtime", "footer",
-            "search", "schedule", "playtime", "sound", "join", "kick", "layout", "mini", "help", "follow", "repeat" };
+            "search", "schedule", "playtime", "sound", "join", "kick", "layout", "help", "follow", "repeat" };
         public static string DefaultLanguage = "en";
 
         /// Ersetzt ungueltige Werte, zum Beispiel aus einer Sicherung
@@ -230,6 +306,7 @@ namespace RobloxManager
             if (!Backgrounds.Contains(Background) || Background == "image" && !hasImage) Background = "glow";
             if (Hidden != null && Hidden.Contains("rowinfo")) Hidden.AddRange(new[] { "rowram", "rowtime" }); // war bis 1.6 ein Schalter
             Hidden = (Hidden ?? new List<string>()).Where(x => Parts.Contains(x)).Distinct().ToList();
+            (Start = Start ?? new StartOptions()).Repair();
         }
         public static bool IsColor(string s) { return Regex.IsMatch(s ?? "", "^#[0-9a-fA-F]{6}$"); }
 
@@ -242,6 +319,7 @@ namespace RobloxManager
             Background = "glow";
             Dim = 50;
             Hidden = new List<string>();
+            Start = new StartOptions();
             Sort = "custom";
             Theme = "dark";
             Accent = "#2f7bff";
@@ -254,6 +332,7 @@ namespace RobloxManager
         public List<Place> Places { get; set; }
         public List<PrivateServer> Servers { get; set; }
         public List<Preset> Presets { get; set; }
+        public List<Folder> Folders { get; set; }
         public Dictionary<string, string> GameNames { get; set; }  // fuer die Spielzeit, auch wenn das Spiel nicht mehr in der Liste steht
         public List<RoundItem> Round { get; set; }                 // zuletzt zusammen gestartete Accounts
         public Settings Settings { get; set; }
@@ -266,7 +345,34 @@ namespace RobloxManager
             Places = new List<Place>();
             Servers = new List<PrivateServer>();
             Presets = new List<Preset>();
+            Folders = new List<Folder>();
             Settings = new Settings();
+        }
+
+        /// Fuellt Luecken und macht aus den Gruppen von frueher Ordner
+        public void Repair()
+        {
+            Round = (Round ?? new List<RoundItem>()).Where(x => x != null).GroupBy(x => x.UserId).Select(g => g.Last()).ToList();
+            GameNames = GameNames ?? new Dictionary<string, string>();
+            Folders = (Folders ?? new List<Folder>()).Where(x => x != null).ToList();
+            foreach (Account a in Accounts)
+            {
+                a.PlayedDays = a.PlayedDays ?? new Dictionary<string, double>();
+                a.PlayedGames = a.PlayedGames ?? new Dictionary<string, Dictionary<string, double>>();
+                foreach (string day in a.PlayedGames.Keys.ToList()) // nur echte Place-IDs
+                {
+                    long id;
+                    a.PlayedGames[day] = (a.PlayedGames[day] ?? new Dictionary<string, double>()).Where(g => long.TryParse(g.Key, out id)).ToDictionary(g => g.Key, g => g.Value);
+                }
+                foreach (string name in (a.Groups ?? new List<string>()).Select(g => Short.Clip(g, 40)).Where(g => g != ""))
+                {
+                    Folder f = Folders.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.CurrentCultureIgnoreCase));
+                    if (f == null) Folders.Add(f = new Folder { Id = Store.NewProfileName(), Name = name });
+                    if (!f.Accounts.Contains(a.UserId)) f.Accounts.Add(a.UserId);
+                }
+                a.Groups = new List<string>();
+            }
+            foreach (Folder f in Folders) f.Repair(this);
         }
     }
 
@@ -283,15 +389,75 @@ namespace RobloxManager
         {
             root = Path.GetFullPath(rootDir);
             Directory.CreateDirectory(ProfilesDir);
-            Data = File.Exists(FilePath)
-                ? new JavaScriptSerializer().Deserialize<AppData>(File.ReadAllText(FilePath, Encoding.UTF8))
-                : new AppData();
-            Log = Data.Settings.KeepLog && File.Exists(LogPath)
-                ? new JavaScriptSerializer().Deserialize<List<LogEntry>>(File.ReadAllText(LogPath, Encoding.UTF8))
-                : new List<LogEntry>();
+            Data = LoadData();
+            Data.Repair();
+            Log = Data.Settings.KeepLog ? Read<List<LogEntry>>(LogPath, l => l.All(e => e != null)) ?? new List<LogEntry>() : new List<LogEntry>(); // ein kaputter Verlauf wird einfach geleert
             Data.Settings.Repair(new Settings(), File.Exists(BackgroundPath));
             RankFavorites();
         }
+
+        /// Was beim Laden schiefging, steht danach im Verlauf. Leer = alles gut
+        public string Trouble = "";
+
+        static bool Complete(AppData d)
+        {
+            return d.Accounts != null && d.Places != null && d.Servers != null && d.Presets != null && d.Settings != null
+                && d.Accounts.All(a => a != null) && d.Places.All(p => p != null) && d.Servers.All(s => s != null) && d.Presets.All(p => p != null && p.Accounts != null && p.Days != null);
+        }
+
+        /// Ist die Datei beschaedigt, zum Beispiel nach einem Stromausfall, geht es mit der Sicherungskopie weiter.
+        AppData LoadData()
+        {
+            AppData d = Read<AppData>(FilePath, Complete);
+            if (d != null) return d;
+            bool broken = File.Exists(FilePath);
+            if (broken)
+            {
+                File.Delete(FilePath + ".defekt");
+                File.Move(FilePath, FilePath + ".defekt"); // behalten, falls man doch noch etwas daraus braucht
+            }
+            d = Read<AppData>(CopyPath, Complete);
+            if (d != null) Trouble = "Die Datei mit deinen Accounts war beschädigt. Es geht mit der letzten Sicherungskopie weiter.";
+            else if (broken) Trouble = "Die Datei mit deinen Accounts war beschädigt und es gibt keine Sicherungskopie. Füg deine Accounts bitte neu hinzu.";
+            return d ?? new AppData();
+        }
+
+        /// null = nicht da oder nicht lesbar
+        static T Read<T>(string file, Func<T, bool> ok) where T : class
+        {
+            if (!File.Exists(file)) return null;
+            string text = null;
+            for (int i = 0; text == null; i++)
+            {
+                try { text = File.ReadAllText(file, Encoding.UTF8); }
+                catch (IOException) { if (i == 20) throw; Thread.Sleep(100); } // kurz gesperrt, zum Beispiel vom Virenscanner
+            }
+            try
+            {
+                T r = Json.Make().Deserialize<T>(text);
+                return r != null && ok(r) ? r : null;
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            catch (FormatException) { return null; }
+            catch (OverflowException) { return null; }
+        }
+
+        /// Schreibt daneben und tauscht dann aus. So ist die Datei nie halb fertig.
+        static void Write(string file, string text, string copy)
+        {
+            string tmp = file + ".tmp";
+            using (FileStream s = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+            {
+                byte[] data = Encoding.UTF8.GetBytes(text);
+                s.Write(data, 0, data.Length);
+                s.Flush(true);
+            }
+            if (File.Exists(file)) File.Replace(tmp, file, copy);
+            else File.Move(tmp, file);
+        }
+
+        string CopyPath { get { return FilePath + ".bak"; } }
 
         /// Nummeriert die Lieblingsspiele durch, neue kommen ans Ende
         public List<Place> RankFavorites()
@@ -324,11 +490,19 @@ namespace RobloxManager
             SaveLog();
         }
 
+        public bool LogWaiting { get; private set; } // liess sich nicht schreiben, gleich nochmal
+
         /// Ist "Verlauf speichern" aus, bleibt nichts auf der Festplatte.
         public void SaveLog()
         {
-            if (Data.Settings.KeepLog) File.WriteAllText(LogPath, new JavaScriptSerializer().Serialize(Log), Encoding.UTF8);
-            else File.Delete(LogPath);
+            LogWaiting = false;
+            try
+            {
+                if (Data.Settings.KeepLog) Write(LogPath, Json.Make().Serialize(Log), null);
+                else File.Delete(LogPath);
+            }
+            catch (IOException) { LogWaiting = true; }
+            catch (UnauthorizedAccessException) { LogWaiting = true; }
         }
 
         string FilePath { get { return Path.Combine(root, "accounts.json"); } }
@@ -349,10 +523,14 @@ namespace RobloxManager
 
         public void Save()
         {
-            string tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(Data), Encoding.UTF8);
-            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-            else File.Move(tmp, FilePath);
+            string text = Json.Make().Serialize(Data);
+            for (int i = 0; ; i++)
+            {
+                try { Write(FilePath, text, CopyPath); return; }
+                catch (IOException) { if (i == 5) throw; }
+                catch (UnauthorizedAccessException) { if (i == 5) throw; }
+                Thread.Sleep(40);
+            }
         }
 
         public void RememberPlace(long id, string name)

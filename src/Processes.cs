@@ -18,6 +18,8 @@ namespace RobloxManager
         public long FollowId;  // gesetzt = diesem Spieler hinterher, PlaceId kommt dann von Roblox
         public string FollowName;
         public bool Menu;      // kein Spiel, nur das Hauptmenue von Roblox
+        public ServerChoice Choice; // gesetzt = die App sucht vor dem Start einen oeffentlichen Server aus
+        public int StopAfter;  // Minuten, 0 = nie
     }
 
     public class ExitInfo
@@ -86,15 +88,34 @@ namespace RobloxManager
 
         public ProcessTracker(string processName) { this.processName = processName; }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct MemoryCounters { public int Size, Faults; public IntPtr PeakSet, WorkingSet, A, B, C, D, E, F; }
+        [DllImport("kernel32.dll")] static extern bool K32EnumProcesses(int[] ids, int size, out int used);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, System.Text.StringBuilder path, ref int length);
+        [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out int code);
+        [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr h, out MemoryCounters m, int size);
+
         /// Alle Roblox-Prozesse mit RAM in Bytes, auch fremde und der im Hintergrund.
+        /// Direkt ueber Windows: Process.GetProcessesByName sammelt von jedem Programm alles ein und braucht dafuer 75 ms, das hier 12 ms.
         public Dictionary<int, long> Snapshot()
         {
             Dictionary<int, long> r = new Dictionary<int, long>();
-            foreach (Process p in Process.GetProcessesByName(processName))
+            int[] ids = new int[8192];
+            int used, code;
+            if (!K32EnumProcesses(ids, ids.Length * 4, out used)) return r;
+            System.Text.StringBuilder path = new System.Text.StringBuilder(1024);
+            string end = "\\" + processName + ".exe";
+            for (int i = 0; i < used / 4; i++)
             {
-                try { r[p.Id] = p.WorkingSet64; }
-                catch (InvalidOperationException) { }
-                p.Dispose();
+                IntPtr p = OpenProcess(0x1000, false, ids[i]); // fremde Dienste lassen sich nicht oeffnen, Roblox schon
+                if (p == IntPtr.Zero) continue;
+                int length = path.Capacity;
+                MemoryCounters m;
+                if (QueryFullProcessImageNameW(p, 0, path, ref length) && path.ToString().EndsWith(end, StringComparison.OrdinalIgnoreCase) && GetExitCodeProcess(p, out code) && code == 259) // laeuft noch
+                    r[ids[i]] = GetProcessMemoryInfo(p, out m, Marshal.SizeOf(typeof(MemoryCounters))) ? m.WorkingSet.ToInt64() : 0;
+                CloseHandle(p);
             }
             return r;
         }

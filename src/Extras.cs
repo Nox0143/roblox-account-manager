@@ -10,8 +10,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Roblox Account Manager")]
 [assembly: AssemblyProduct("Roblox Account Manager")]
-[assembly: AssemblyVersion("1.15.0.0")]
-[assembly: AssemblyInformationalVersion("1.15")]
+[assembly: AssemblyVersion("1.16.0.0")]
+[assembly: AssemblyInformationalVersion("1.16")]
 
 namespace RobloxManager
 {
@@ -53,7 +53,7 @@ namespace RobloxManager
             Version now, latest;
             if (r == null || !Version.TryParse((r.tag_name ?? "").TrimStart('v', 'V'), out latest) || !Version.TryParse(current, out now) || latest <= now || !Ours(r.html_url, "")) return null;
             UpdateInfo u = new UpdateInfo { Version = latest.ToString(), Page = r.html_url, Notes = (r.body ?? "").Replace("\r", "").Replace("**", "").Trim() };
-            if (u.Notes.Length > 1500) u.Notes = u.Notes.Substring(0, 1500) + " …";
+            if (u.Notes.Length > 1500) u.Notes = Short.Clip(u.Notes, 1500) + " …";
             Asset a = (r.assets ?? new List<Asset>()).FirstOrDefault(x => (x.name ?? "").EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                 && Ours(x.browser_download_url, "releases/download/") && Regex.IsMatch(x.digest ?? "", "^sha256:[0-9a-f]{64}$"));
             if (a != null) { u.Url = a.browser_download_url; u.Sha = a.digest.Substring(7); }
@@ -188,26 +188,33 @@ namespace RobloxManager
 
         public static string Create(AppData data)
         {
-            JavaScriptSerializer j = new JavaScriptSerializer();
+            JavaScriptSerializer j = Json.Make();
             AppData copy = j.Deserialize<AppData>(j.Serialize(data));
             foreach (Account a in copy.Accounts) a.Profile = null;
             copy.Settings.PinHash = null;
             return j.Serialize(new BackupFile { App = Marker, Data = copy });
         }
 
-        static string Clip(string s, int max) { s = (s ?? "").Trim(); return s.Length > max ? s.Substring(0, max) : s; }
+        static string Clip(string s, int max) { return Short.Clip(s, max); }
 
         /// Ergaenzt die vorhandenen Daten. Zurueck kommt die Zahl der Accounts, die neu eingeloggt werden muessen.
         public static int Merge(Store store, string text)
         {
             BackupFile b = null;
-            try { b = new JavaScriptSerializer().Deserialize<BackupFile>(text); }
+            try { b = Json.Make().Deserialize<BackupFile>(text); }
             catch (ArgumentException) { }
             catch (InvalidOperationException) { }
+            catch (FormatException) { }
+            catch (OverflowException) { }
             if (b == null || b.App != Marker || b.Data == null || b.Data.Accounts == null || b.Data.Servers == null
                 || b.Data.Presets == null || b.Data.Places == null || b.Data.Settings == null)
                 throw new FormatException("Das ist keine Sicherung vom Account Manager.");
             AppData to = store.Data, from = b.Data;
+            from.Accounts.RemoveAll(x => x == null);
+            from.Servers.RemoveAll(x => x == null);
+            from.Presets.RemoveAll(x => x == null);
+            from.Places.RemoveAll(x => x == null);
+            from.Repair();
 
             int added = 0;
             foreach (Account x in from.Accounts.Where(x => x.UserId > 0))
@@ -225,14 +232,15 @@ namespace RobloxManager
                 a.HideName = x.HideName;
                 a.Favorite = x.Favorite;
                 a.Muted = x.Muted;
-                a.Groups = (x.Groups ?? new List<string>()).Select(g => Clip(g, 24)).Where(g => g != "").Take(8).ToList();
+
                 a.OwnPlace = Math.Max(0, x.OwnPlace);
                 a.OwnPlaceName = Clip(x.OwnPlaceName, 100);
                 a.LastStarted = Math.Max(a.LastStarted, x.LastStarted);
-                if (x.PlayedTotal > a.PlayedTotal)                 {
+                if (x.PlayedTotal > a.PlayedTotal)
+                {
                     a.PlayedTotal = x.PlayedTotal;
-                    a.PlayedDays = x.PlayedDays ?? new Dictionary<string, double>();
-                    a.PlayedGames = x.PlayedGames ?? new Dictionary<string, Dictionary<string, double>>();
+                    a.PlayedDays = x.PlayedDays;
+                    a.PlayedGames = x.PlayedGames;
                 }
             }
 
@@ -265,6 +273,15 @@ namespace RobloxManager
                 p.SkipIfPast(DateTime.Now);
                 to.Presets.Add(p);
             }
+            foreach (Folder x in from.Folders.Where(x => x.Name != ""))
+            {
+                x.ServerId = ids.ContainsKey(x.ServerId) ? ids[x.ServerId] : "";
+                Folder mine = to.Folders.FirstOrDefault(y => y.Id == x.Id) ?? to.Folders.FirstOrDefault(y => string.Equals(y.Name, x.Name, StringComparison.CurrentCultureIgnoreCase));
+                if (mine == null) { to.Folders.Add(x); continue; }
+                x.Id = mine.Id;
+                x.Accounts = x.Accounts.Union(mine.Accounts).ToList();
+                to.Folders[to.Folders.IndexOf(mine)] = x;
+            }
             foreach (Place x in from.Places.Where(x => x.Id > 0 && to.Places.Count < Store.MaxPlaces && !to.Places.Any(y => y.Id == x.Id)).ToList())
                 to.Places.Add(new Place { Id = x.Id, Name = Clip(x.Name, 100), LastPlayed = x.LastPlayed, Favorite = x.Favorite, Rank = x.Favorite && x.Rank > 0 ? Math.Min(x.Rank, 1000) + 1000 : 0 }); // hinter die eigenen
             store.RankFavorites();
@@ -274,6 +291,7 @@ namespace RobloxManager
             Settings n = from.Settings, o = to.Settings;
             n.MultiRoblox = o.MultiRoblox; // bleibt, wie es gerade ist
             n.PinHash = o.PinHash;
+            n.NewsSeen = o.NewsSeen;
             n.Repair(o, System.IO.File.Exists(store.BackgroundPath));
             to.Settings = n;
             store.Save();

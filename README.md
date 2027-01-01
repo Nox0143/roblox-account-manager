@@ -27,6 +27,7 @@ Die App startet auf Englisch. Deutsch stellst du unter Settings, "App", "Languag
 - **Start-Profile:** Accounts, Spiel und Server als Paket speichern und mit einem Klick starten.
 - **Auswählen:** Klick auf die Zeile wählt nur diesen Account. Für mehrere die Kreise anhaken oder mit gedrückter linker Maustaste ein Rechteck aufziehen. Mit Strg bleibt die bisherige Auswahl dabei.
 - **Lieblingsspiele:** Mit der Maus verschieben. Der kleine Knopf darüber wechselt zwischen Kacheln und Liste.
+- **Nur Roblox öffnen:** Der Knopf "Menü" neben dem großen Startknopf öffnet die ausgewählten Accounts im Hauptmenü, ohne ein Spiel zu starten.
 - **Nacheinander starten:** Während ein Account noch lädt, kannst du mit Multi-Roblox schon den nächsten starten. Er stellt sich an.
 - **Laufender Account:** Klick auf das Profilbild oder Doppelklick auf die Zeile holt sein Fenster. Daneben: Ton, Beenden und "Ausgewählte Accounts auf diesen Server holen".
 - **Zeitplan:** Im Start-Profil Uhrzeit, Tage und "Beenden nach" einstellen. Die App muss dafür laufen, der Infobereich reicht. War sie zur Startzeit aus, holt sie den Start bis zu zehn Minuten nach.

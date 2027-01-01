@@ -1,4 +1,4 @@
-param([string]$Exe, [string]$Out, [string[]]$Parts = @('news','quit','custom','run','queue','tray','kick','plan','accounts','design','extras','online','core'), [int]$Gleichzeitig = 6)
+param([string]$Exe, [string]$Out, [string[]]$Parts = @('news','quit','menu','custom','run','queue','tray','kick','plan','accounts','design','extras','online','core'), [int]$Gleichzeitig = 6)
 # Startet hoechstens $Gleichzeitig Teile auf einmal und mit niedriger Prioritaet, damit der PC nebenher benutzbar bleibt.
 if (Test-Path "$Out\*") { "Der Ordner $Out ist nicht leer. Nimm einen neuen, sonst stoeren alte Testdaten."; exit 1 }
 $wait = New-Object System.Collections.Queue (, $Parts)

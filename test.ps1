@@ -1,4 +1,4 @@
-param([string]$Exe, [string]$Out, [string[]]$Parts = @('news','quit','menu','custom','run','queue','tray','kick','plan','accounts','design','extras','online','core'), [int]$Gleichzeitig = 6)
+param([string]$Exe, [string]$Out, [string[]]$Parts = @('folders','news','quit','menu','custom','run','queue','tray','kick','plan','accounts','design','extras','online','core'), [int]$Gleichzeitig = 6)
 # Startet hoechstens $Gleichzeitig Teile auf einmal und mit niedriger Prioritaet, damit der PC nebenher benutzbar bleibt.
 if (Test-Path "$Out\*") { "Der Ordner $Out ist nicht leer. Nimm einen neuen, sonst stoeren alte Testdaten."; exit 1 }
 $wait = New-Object System.Collections.Queue (, $Parts)
@@ -7,7 +7,7 @@ while ($wait.Count -or $run.Count) {
   while ($wait.Count -and $run.Count -lt $Gleichzeitig) {
     $x = $wait.Dequeue(); $p = Start-Process $Exe -ArgumentList '--selftest',"$Out\$x",$x -PassThru; $null = $p.Handle
     try { $p.PriorityClass = 'BelowNormal' } catch { }
-    $run += [pscustomobject]@{ N = $x; P = $p; End = (Get-Date).AddSeconds(95) }
+    $run += [pscustomobject]@{ N = $x; P = $p; End = (Get-Date).AddSeconds($(if ($x -eq 'folders') { 210 } else { 95 })) }
   }
   Start-Sleep -Milliseconds 200
   foreach ($r in $run) {
